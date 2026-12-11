@@ -87,7 +87,7 @@ void main() {
         vec2 prevUV = WorldToCloudShadowPrevScreenPos(cloudMidPos).xy;
 
         if (saturate(prevUV) == prevUV && !historyReset) {
-            const float alpha = rcp(32.0);
+            const float alpha = rcp(16.0);
             float prevValue = textureLod(cloudShadowTex, prevUV, 0.0).x;
             cloudShadow = mix(prevValue, cloudShadow, alpha);
         }

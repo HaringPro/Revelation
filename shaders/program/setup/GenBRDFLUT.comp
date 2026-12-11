@@ -32,7 +32,7 @@ writeonly uniform image2D envBRDFImg;
 
 #include "/lib/universal/Random.glsl"
 #include "/lib/universal/MonteCarlo.glsl"
-#include "/lib/surface/BRDF.glsl"
+#include "/lib/lighting/BRDF.glsl"
 
 const uint samples = 2048u;
 

@@ -1,4 +1,4 @@
 #version 460 compatibility
 
 #define NO_SCALE
-#include "/program/Simple.vert"
+#include "/program/common/Fullscreen.vert"

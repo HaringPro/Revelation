@@ -1,5 +1,3 @@
 #version 460 compatibility
 
-#define DIMENSION_NETHER
-
-#include "/program/gbuffers/Overlay.vert"
+#include "/program/common/NOOP.vert"

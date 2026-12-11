@@ -1,7 +1,3 @@
 #version 460 compatibility
 
-#define DIMENSION_OVERWORLD
-
-void main() {
-	discard;
-}
+#include "/program/common/NOOP.frag"

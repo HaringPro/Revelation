@@ -1,5 +1,3 @@
 #version 460 compatibility
 
-void main() {
-	discard;
-}
+#include "/program/common/NOOP.frag"

@@ -7,4 +7,4 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 const ivec3 workGroups = ivec3(16, 16, 1);
 
-#include "/program/setup/ImageClear.comp"
+#include "/program/common/ImageClear.comp"
