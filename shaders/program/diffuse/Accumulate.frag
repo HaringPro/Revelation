@@ -92,8 +92,8 @@ void TemporalFilter(ivec2 texelPos, vec3 screenPos, vec3 worldNormal) {
 
 			integratedDiffuse.a = min(prevDiffuse.a + 1.0, SSILVB_MAX_ACCUM_FRAMES);
 
-			if (integratedDiffuse.a < 8.0) {
-				float mipLevel = 3.0 * saturate(1.0 - integratedDiffuse.a * rcp(8.0));
+			if (integratedDiffuse.a < 4.0) {
+				float mipLevel = 3.0 * saturate(1.0 - integratedDiffuse.a * rcp(4.0));
 				integratedDiffuse.rgb = textureLod(colortex3, currCoord, mipLevel).rgb;
 			} else {
 				integratedDiffuse.rgb = texelFetch(colortex3, texelPos, 0).rgb;
