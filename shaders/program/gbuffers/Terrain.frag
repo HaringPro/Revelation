@@ -188,8 +188,9 @@ void main() {
 		albedoOut = vec4(1.0);
 	#endif
 
+	vec3 playerPos = worldPos + gbufferModelViewInverse[3].xyz;
 	materialOut.x = Pack2x8U(lightmap, dither);
-	materialOut.y = WriteBuiltinMaterial(materialID, albedoOut.rgb, fract(worldPos + gbufferModelViewInverse[3].xyz + cameraPosition));
+	materialOut.y = WriteBuiltinMaterial(materialID, albedoOut.rgb, fract(playerPos + cameraPosition));
 
 	#if defined MC_SPECULAR_MAP
 		vec4 specularTex = textureGrad(specular, realTexCoord, deltaUv1, deltaUv2);
@@ -200,7 +201,7 @@ void main() {
 	// Compute rain puddles
 	#if defined RAIN_PUDDLES && defined DIMENSION_OVERWORLD
 		if (wetnessCustom > EPS) {
-			ApplyRainPuddleMaterial(albedoOut.rgb, specularTex.rgb, worldPos, normal, geoNormal, lightmap.y);
+			ApplyRainPuddleMaterial(albedoOut.rgb, specularTex.rgb, playerPos, normal, geoNormal, lightmap.y);
 		}
 	#endif
 

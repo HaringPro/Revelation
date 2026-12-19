@@ -107,6 +107,10 @@ const float realShadowMapRes = float(shadowMapResolution) * MC_SHADOW_QUALITY;
 	const vec3 waterAlbedo = waterScattering / waterExtinction;
 
 /* Weather */
+	#define WEATHER_WIND_ANGLE 20.0 // [0.0 10.0 20.0 30.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0 110.0 120.0 130.0 140.0 150.0 160.0 170.0 180.0 190.0 200.0 210.0 220.0 230.0 240.0 250.0 260.0 270.0 280.0 290.0 300.0 310.0 320.0 330.0 340.0 350.0]
+	const float weatherWindAngle = radians(WEATHER_WIND_ANGLE);
+	const vec2 weatherWindDir = vec2(cos(weatherWindAngle), sin(weatherWindAngle));
+
 	#define RAIN_PUDDLES
 	#define RAIN_PUDDLE_SCALE 0.03 // [0.001 0.002 0.005 0.007 0.01 0.02 0.03 0.04 0.05 0.06 0.07 0.08 0.09 0.1 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.5]
 	#define RAIN_PUDDLE_SMOOTHNESS 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.75 0.8 0.85 0.9 0.91 0.92 0.93 0.94 0.95 0.96 0.97 0.98 0.99 1.0]

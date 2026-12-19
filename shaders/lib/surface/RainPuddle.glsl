@@ -1,57 +1,38 @@
 #if !defined INCLUDE_LIB_SURFACE_RAIN_PUDDLE
 #define INCLUDE_LIB_SURFACE_RAIN_PUDDLE
 
-// https://www.shadertoy.com/view/ldfyzl
+#include "/lib/surface/Ripple.glsl"
 
-#define RIPPLE_MAX_RADIUS 1 // [1 2 3]
-#define RIPPLE_SCALE 4.0 // [1.0 1.5 2.0 2.5 3.0 3.5 4.0 4.5 5.0]
-#define RIPPLE_INTENSITY 0.1 // [0.1 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.5]
+struct RainSurface {
+	float coverage;
+	vec3 normal;
+};
 
-vec2 RippleSlope(vec2 uv, float time) {
-    vec2 p0 = floor(uv);
+RainSurface EvaluateRainSurface(vec3 playerPos, vec3 normal, vec3 geoNormal, float skylight) {
+	// The four weighted noise terms reach at most 0.8 before wetness is applied.
+	if (wetnessCustom <= 0.5 || skylight <= 0.8) return RainSurface(0.0, normal);
 
-    vec2 circles = vec2(0.0);
-    for (int j = -RIPPLE_MAX_RADIUS; j <= RIPPLE_MAX_RADIUS; ++j) {
-        for (int i = -RIPPLE_MAX_RADIUS; i <= RIPPLE_MAX_RADIUS; ++i) {
-			vec2 pi = p0 + vec2(i, j);
-            vec2 p = pi + hash22(pi);
+	vec3 minecraftPos = playerPos + cameraPosition;
+	vec2 puddlePos = (minecraftPos.xz - minecraftPos.y * 0.1) * RAIN_PUDDLE_SCALE;
 
-            float t = fract(time + hash12(pi));
-            vec2 v = p - uv;
-            float lenV = length(v);
-            float d = lenV - float(RIPPLE_MAX_RADIUS + 1) * t;
-
-            const float h = 1e-3;
-            vec2 d12 = vec2(d - h, d + h);
-            vec2 p12 = sin(32.0 * d12) * smoothstep(0.3, 0.0, abs(d12 + 0.3));
-            circles += v * ((p12.x - p12.y) / (lenV * h) * sqr(1.0 - t));
-        }
-    }
-    circles *= RIPPLE_INTENSITY / float((RIPPLE_MAX_RADIUS * 2 + 1) * (RIPPLE_MAX_RADIUS * 2 + 1));
-
-    return circles;
-}
-
-void ApplyRainPuddleMaterial(inout vec3 albedo, inout vec3 specTex, vec3 worldPos, inout vec3 normal, vec3 geoNormal, float skylight) {
-	vec3 minecraftPos = worldPos + cameraPosition;
-	vec2 puddlePos = minecraftPos.xz - minecraftPos.y * 0.1;
-	puddlePos -= worldTimeCounter * vec2(0.016, 0.01);
-	puddlePos *= RAIN_PUDDLE_SCALE;
-
-	// Puddle noise
-	float noise = texture(noisetex, puddlePos).z;
-	noise += texture(noisetex, puddlePos * 0.7).z;
-	noise += texture(noisetex, puddlePos * 0.3).z * 2.0;
+	// Use the same fixed noise field in the terrain and translucent lighting passes.
+	float noise = textureLod(noisetex, puddlePos, 0.0).z;
+	noise += textureLod(noisetex, puddlePos * 0.7, 0.0).z;
+	noise += textureLod(noisetex, puddlePos * 0.3, 0.0).z * 2.0;
 	noise = saturate(noise * 0.2) * wetnessCustom;
 
-	float puddles = smoothstep(0.4, 0.6, noise);
+	float coverage = smoothstep(0.4, 0.6, noise) * saturate(geoNormal.y * 0.5 + 0.5);
+	coverage *= saturate(skylight * 5.0 - 4.0);
+	if (coverage < EPS) return RainSurface(0.0, normal);
 
-	// Normal falloff
-	puddles *= saturate(geoNormal.y * 0.5 + 0.5);
-	// Skylight falloff
-	puddles *= saturate(skylight * 5.0 - 4.0);
+	vec2 rippleSlope = RainRipplesActive() ? RippleSlope(playerPos, geoNormal) * noise : vec2(0.0);
+	vec3 puddleNormal = normalize(mix(normal, vec3(rippleSlope, 1.0).xzy, coverage));
+	return RainSurface(coverage, puddleNormal);
+}
 
-	if (puddles < EPS) return;
+void ApplyRainPuddleMaterial(inout vec3 albedo, inout vec3 specTex, vec3 playerPos, inout vec3 normal, vec3 geoNormal, float skylight) {
+	RainSurface rain = EvaluateRainSurface(playerPos, normal, geoNormal, skylight);
+	if (rain.coverage < EPS) return;
 
 	#if defined MC_SPECULAR_MAP && TEXTURE_FORMAT == 0
 		// https://shaderlabs.org/wiki/LabPBR_Material_Standard
@@ -61,18 +42,10 @@ void ApplyRainPuddleMaterial(inout vec3 albedo, inout vec3 specTex, vec3 worldPo
 	#endif
 
 	// Apply wetness to albedo
-	float darkness = puddles * porosity * 0.5;
+	float darkness = rain.coverage * porosity * 0.5;
 	albedo = pow(albedo, vec3(1.0 + darkness)) * saturate(1.0 - darkness);
-
-	// Apply wetness to normal
-    vec2 rippleSlope = RippleSlope(minecraftPos.xz * RIPPLE_SCALE, frameTimeCounter);
-    rippleSlope *= saturate(4.0 * abs(dot(geoNormal, worldPos) * inversesqrt(sdot(worldPos))));
-    vec3 rippleNormal = vec3(rippleSlope * noise * rainStrength, 1.0).xzy;
-    normal = normalize(mix(normal, rippleNormal, puddles));
-
-	// Apply wetness to specular
-	specTex.r = mix(specTex.r, RAIN_PUDDLE_SMOOTHNESS, puddles);
-	// specTex.g = mix(specTex.g, 0.02, puddles);
+	normal = rain.normal;
+	specTex.r = mix(specTex.r, RAIN_PUDDLE_SMOOTHNESS, rain.coverage);
 }
 
 #endif // INCLUDE_LIB_SURFACE_RAIN_PUDDLE

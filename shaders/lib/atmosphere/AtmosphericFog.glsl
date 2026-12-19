@@ -20,17 +20,13 @@ vec2 CalculateFogDensity(vec3 rayPos, float uniformFog) {
 	vec2 density = saturate(exp2(abs(rayPos.y - VF_HEIGHT) * falloffScale));
 
 #if VF_NOISE_QUALITY == LOW
-	rayPos.xz -= vec2(1.0, 0.75) * worldTimeCounter;
-
-	float noise = texture(noisetex, rayPos.xz * 0.001).z;
+	vec2 noisePos = rayPos.xz - weatherWindDir * worldTimeCounter;
+	float noise = texture(noisetex, noisePos * 0.001).z;
 #elif VF_NOISE_QUALITY == MEDIUM
-	vec3 windOffset = vec3(0.07, 0.04, 0.05) * worldTimeCounter;
-
-	rayPos *= 0.03;
-	rayPos -= windOffset;
-
-	float noise = Pseudo3DNoise(rayPos) * 2.5;
-	noise -= Pseudo3DNoise(rayPos * 4.0 - windOffset);
+	vec3 windOffset = vec3(weatherWindDir * 0.05, 0.03).xzy * worldTimeCounter;
+	vec3 noisePos = rayPos * 0.03 - windOffset;
+	float noise = Pseudo3DNoise(noisePos) * 2.5;
+	noise -= Pseudo3DNoise(noisePos * 4.0 - windOffset);
 #endif
 
 	density.y *= sqr(noise) * (0.5 + biomeSandstorm * 2.0 + biomeSnowstorm);

@@ -68,7 +68,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 		#ifdef WATER_PARALLAX
 			vec3 worldNormal = CalculateWaterNormal(minecraftPos, worldDir * tbnMatrix);
 		#else
-			vec3 worldNormal = CalculateWaterNormal(minecraftPos);
+			vec3 worldNormal = CalculateWaterNormal(minecraftPos.xz);
 		#endif
 
 		worldNormal = tbnMatrix * worldNormal;

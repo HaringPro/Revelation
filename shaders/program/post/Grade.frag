@@ -55,7 +55,7 @@ out vec3 color; // Tonemapped output
 
 #include "/lib/universal/Random.glsl"
 
-void CombineBloomAndFog(inout vec3 scene, vec2 screenCoord, float exposure) {
+vec3 CombineBloomAndFog(inout vec3 scene, vec2 screenCoord, float exposure) {
 	vec3 bloomData = texture(colortex4, screenCoord * 0.5).rgb;
 
 	float bloomIntensity = BLOOM_INTENSITY * 0.1;
@@ -76,11 +76,7 @@ void CombineBloomAndFog(inout vec3 scene, vec2 screenCoord, float exposure) {
 		scene = (scene + bloomData * bloomIntensity) / (1.0 + bloomIntensity * 0.5);
 	#endif
 
-	if (rainStrength > 1e-2) {
-		float rainAlpha = texture(colortex6, scaleScreenUv(screenCoord)).a;
-		rainAlpha = oms(rainAlpha) * RAIN_VISIBILITY;
-		scene = scene * oms(rainAlpha) + bloomData * rainAlpha * 1.25;
-	}
+    return bloomData;
 }
 
 float MesopicAdaptation(float exposure) {
@@ -186,10 +182,17 @@ void main() {
         color = texelFetch(colortex1, texelPos, 0).rgb;
     #endif
 
-	// Bloom and fog
+	// Keep precipitation out of the background history, even with bloom disabled.
 	#ifdef BLOOM
-		CombineBloomAndFog(color, screenCoord, exposure);
+		vec3 weatherLight = CombineBloomAndFog(color, screenCoord, exposure);
+	#else
+		vec3 weatherLight = color;
 	#endif
+
+	if (rainStrength > 1e-2) {
+		float rainAlpha = oms(texture(colortex6, scaleScreenUv(screenCoord)).a) * RAIN_VISIBILITY;
+		color = mix(color, weatherLight * 1.25, rainAlpha);
+	}
 
 	// Debug sky environment map
 	#ifdef DEBUG_SKY_MAP

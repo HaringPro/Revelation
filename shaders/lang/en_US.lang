@@ -190,10 +190,16 @@ option.RAIN_PUDDLES=Rain Puddles
 option.RAIN_PUDDLE_SCALE=Rain Puddle Scale
 option.RAIN_PUDDLE_SMOOTHNESS=Rain Puddle Smoothness
 
-option.RIPPLE_MAX_RADIUS=Ripple Max Radius
 option.RIPPLE_SCALE=Ripple Scale
+option.RIPPLE_SCALE.comment=Higher values make ripples smaller and more closely spaced. At 1.0x, crests are about 3.1 cm apart.
+suffix.RIPPLE_SCALE=x
 option.RIPPLE_INTENSITY=Ripple Intensity
+option.RIPPLE_INTENSITY.comment=Scales the surface slope from rain impacts. Set to 0 to disable ripples while keeping puddles and water waves.
+suffix.RIPPLE_INTENSITY=x
 
+option.WEATHER_WIND_ANGLE=Wind Angle
+option.WEATHER_WIND_ANGLE.comment=Sets the direction of rain, snow and volumetric fog independently of clouds. 0° points east (+X) and 90° points south (+Z).
+suffix.WEATHER_WIND_ANGLE=°
 option.RAIN_VISIBILITY=Rain/Snow Visibility
 option.RAIN_SCALE_X=Rain/Snow Scale X
 option.RAIN_SCALE_Y=Rain/Snow Scale Y

@@ -190,10 +190,16 @@ option.RAIN_PUDDLES=雨水坑
 option.RAIN_PUDDLE_SCALE=雨水坑缩放
 option.RAIN_PUDDLE_SMOOTHNESS=雨水坑平滑度
 
-option.RIPPLE_MAX_RADIUS=涟漪最大半径
 option.RIPPLE_SCALE=涟漪缩放
+option.RIPPLE_SCALE.comment=倍率越高，波纹越小、越密。1.0 倍时波峰间距约为 3.1 厘米。
+suffix.RIPPLE_SCALE=×
 option.RIPPLE_INTENSITY=涟漪强度
+option.RIPPLE_INTENSITY.comment=控制涟漪对表面法线的扰动幅度。设为 0 可关闭涟漪，保留雨水坑和水面原有的波浪。
+suffix.RIPPLE_INTENSITY=×
 
+option.WEATHER_WIND_ANGLE=风向角
+option.WEATHER_WIND_ANGLE.comment=控制雨雪和体积雾的飘动方向，独立于云层风向。0° 向东（+X），90° 向南（+Z）。
+suffix.WEATHER_WIND_ANGLE=°
 option.RAIN_VISIBILITY=雨雪能见度
 option.RAIN_SCALE_X=雨雪缩放-横向
 option.RAIN_SCALE_Y=雨雪缩放-纵向

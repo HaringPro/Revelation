@@ -57,7 +57,7 @@ in vec3 worldPos;
 #endif
 
 #ifdef RAIN_PUDDLES
-	#include "/lib/surface/RainPuddle.glsl"
+	#include "/lib/surface/Ripple.glsl"
 #endif
 
 //======// Main //================================================================================//
@@ -94,28 +94,28 @@ void main() {
 	if (materialID == MAT_WATER) { // water
 		ivec2 texelPos = ivec2(gl_FragCoord.xy);
 		vec3 worldDir = normalize(worldPos - gbufferModelViewInverse[3].xyz);
+		vec3 minecraftPos = worldPos + cameraPosition;
 
 		#ifdef PHYSICS_OCEAN
 			WavePixelData wave = physics_wavePixel(physics_localPosition.xz, physics_localWaviness, physics_iterationsNormal, physics_gameTime);
 
 			vec3 worldNormal = wave.normal;
 		#else
-			vec3 minecraftPos = worldPos + cameraPosition;
 			#ifdef WATER_PARALLAX
 				vec3 worldNormal = CalculateWaterNormal(minecraftPos, worldDir * tbnMatrix);
 			#else
-				vec3 worldNormal = CalculateWaterNormal(minecraftPos);
+				vec3 worldNormal = CalculateWaterNormal(minecraftPos.xz);
 			#endif
 
 			worldNormal = tbnMatrix * worldNormal;
 		#endif
 
-        // Apply rain ripples
-		if (rainStrength > EPS) {
-            vec2 rippleSlope = RippleSlope(minecraftPos.xz * RIPPLE_SCALE, frameTimeCounter);
-            rippleSlope *= saturate(4.0 * abs(dot(geoNormal, worldDir))) * saturate(lightmap.y * 5.0 - 4.0) * 0.25;
-            worldNormal = normalize(worldNormal + vec3(rippleSlope * rainStrength, 0.0).xzy);
-        }
+		#ifdef RAIN_PUDDLES
+			if (RainRipplesActive() && lightmap.y > 0.8) {
+				vec2 rippleSlope = RippleSlope(worldPos, geoNormal) * (saturate(lightmap.y * 5.0 - 4.0) * 0.25);
+				worldNormal = normalize(worldNormal + vec3(rippleSlope, 0.0).xzy);
+			}
+		#endif
 
 		float depthBack = loadDepth1(texelPos);
 		vec3 viewPosBack = ScreenToViewPos(vec3(gl_FragCoord.xy * scaledTexelSize, depthBack));
@@ -138,18 +138,6 @@ void main() {
 		#else
             vec3 worldNormal = geoNormal;
 		#endif
-
-        // Apply rain ripples
-        #if defined RAIN_PUDDLES && defined DIMENSION_OVERWORLD
-		if (rainStrength > EPS) {
-			vec3 minecraftPos = worldPos + cameraPosition;
-		    vec3 worldDir = normalize(worldPos - gbufferModelViewInverse[3].xyz);
-
-            vec2 rippleSlope = RippleSlope(minecraftPos.xz * RIPPLE_SCALE, frameTimeCounter);
-            rippleSlope *= saturate(4.0 * abs(dot(geoNormal, worldDir))) * saturate(lightmap.y * 5.0 - 4.0);
-            worldNormal = normalize(worldNormal + vec3(rippleSlope * rainStrength, 0.0).xzy);
-        }
-        #endif
 
 		normalOut.zw = OctEncodeSnorm(worldNormal);
 		waterOut = vec4(0.0);
