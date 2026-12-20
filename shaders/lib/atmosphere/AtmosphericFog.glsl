@@ -68,8 +68,9 @@ mat2x3 RaymarchAtmosphericFog(vec3 rayStart, vec3 rayEnd, float dither, uint ste
 		mieDensityMult *= max(wetness, sqr(1.0 - timeNoon) - timeSunset * 0.25);
 	#endif
 
-	vec3 fogMieExtinction = atmosphere.mieExtinction * mieDensityMult;
-	vec3 fogMieScattering = atmosphere.mieScattering * mieDensityMult;
+	// Precipitation makes local fog less wavelength-dependent while preserving its albedo.
+	vec3 fogMieExtinction = desaturate(atmosphere.mieExtinction, wetness * 0.8) * mieDensityMult;
+	vec3 fogMieScattering = desaturate(atmosphere.mieScattering, wetness * 0.8) * mieDensityMult;
 
 	#ifdef PER_BIOME_FOG
 		vec3 biomeAlbedo = mix(vec3(1.0), vec3(1.1, 0.9, 0.7), biomeSandstorm);
