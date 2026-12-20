@@ -15,7 +15,7 @@
 	const int 	colortex2Format 			= RGBA16F;
 	const int 	colortex3Format 			= RGBA16F;
 	const int 	colortex4Format 			= R11F_G11F_B10F;
-//	const int 	colortex5Format 			= ;
+	const int 	colortex5Format 			= R8;
 	const int 	colortex6Format 			= RGBA8;
 	const int 	colortex7Format 			= RGBA16UI;
 	const int 	colortex8Format 			= RGBA16_SNORM;
@@ -38,7 +38,7 @@
 	const bool	colortex2Clear				= false;
 	const bool	colortex3Clear				= false;
 	const bool	colortex4Clear				= false;
-	const bool  colortex5Clear				= false;
+	const bool	colortex5Clear				= true;
 	const bool  colortex6Clear				= false;
 	const bool	colortex7Clear				= false;
 	const bool	colortex8Clear				= false;
@@ -50,6 +50,7 @@
 	const bool 	colortex14Clear				= false;
 	const bool 	colortex15Clear				= false;
 
+	const vec4	colortex5ClearColor			= vec4(0.0, 0.0, 0.0, 0.0);
 	const vec4	colortex6ClearColor			= vec4(0.0, 0.0, 0.0, 1.0);
 
 	const float shadowIntervalSize 			= 2.0;
@@ -73,8 +74,8 @@
 	|	colortex2	|   rgba16f         |	Half res	|	Indirect diffuse history
 	|	colortex3	|   rgba16f         |	Full res  	|	Indirect diffuse -> DoF input -> Upscaled scene color
 	|	colortex4	|   r11f_g11f_b10f  |	Full res  	|	Reprojected scene history -> Bloom tiles
-	|	colortex5	|                   |				|	Unused
-	|	colortex6	|   rgba8           |	Full res  	|	Solid albedo, rain alpha
+	|	colortex5	|   r8              |	Full res  	|	Rain and snow coverage
+	|	colortex6	|   rgba8           |	Full res  	|	Albedo and material opacity
 	|	colortex7	|   rgba16ui        |	Full res  	|	Material data
 	|	colortex8	|   rgba16_snorm    |	Full res  	|	Normal data -> Motion vector
 	|	colortex9	|   rgba16f     	|	Full res	|	Cloud history

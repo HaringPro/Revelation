@@ -15,8 +15,8 @@
 
 //======// Output //==============================================================================//
 
-/* RENDERTARGETS: 6 */
-out vec4 albedoOut;
+/* RENDERTARGETS: 5 */
+out float weatherOut;
 
 //======// Input //===============================================================================//
 
@@ -60,5 +60,5 @@ void main() {
 	float coverage = dot(alpha * step(alphaTestRef, alpha), bilinear(weights)) * vertAlpha;
 	if (coverage < 0.5 * rcp255) discard;
 
-	albedoOut.a = coverage;
+	weatherOut = coverage;
 }

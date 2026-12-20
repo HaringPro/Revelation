@@ -190,8 +190,13 @@ void main() {
 	#endif
 
 	if (rainStrength > 1e-2) {
-		float rainAlpha = oms(texture(colortex6, scaleScreenUv(screenCoord)).a) * RAIN_VISIBILITY;
-		color = mix(color, weatherLight * 1.25, rainAlpha);
+		vec2 weatherUv = scaleScreenUv(screenCoord);
+		#if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
+			// Keep bilinear taps inside the rendered part of the full-size mask.
+			weatherUv = min(weatherUv, renderScale - 0.5 * originTexelSize);
+		#endif
+		float weatherAlpha = texture(colortex5, weatherUv).r * RAIN_VISIBILITY;
+		color = mix(color, weatherLight * 1.25, weatherAlpha);
 	}
 
 	// Debug sky environment map
