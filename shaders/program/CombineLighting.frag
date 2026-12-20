@@ -313,10 +313,10 @@ void main() {
 
 		// Handheld light
 		#ifdef HANDHELD_LIGHTING
-			HandheldLighting(
-                viewPos, viewGeoNormal, viewNormal, viewPos / -viewDist,
-			    albedo, material.roughness, material.reflectance, dither,
-                diffuseRadiance, specularRadiance
+            HandheldLighting(
+                texelPos, viewPos, viewGeoNormal, viewNormal, viewPos / -viewDist,
+                albedo, material.roughness, material.reflectance, dither,
+                HANDHELD_DIFFUSE | HANDHELD_SPECULAR, diffuseRadiance, specularRadiance
             );
 		#endif
 

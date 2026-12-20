@@ -19,7 +19,7 @@
 
 //======// Input //===============================================================================//
 
-layout(local_size_x = 16, local_size_y = 16) in;
+layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(RENDER_SCALE, RENDER_SCALE);
 
 //======// Uniform //=============================================================================//
@@ -96,6 +96,7 @@ vec4 CalculateSpecularReflections(vec3 viewPos, vec3 worldNormal, vec3 worldDir,
 //======// Main //================================================================================//
 void main() {
 	ivec2 texelPos = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texelPos, ivec2(scaledViewSize)))) return;
 
 	uvec2 materialPack = loadMaterialPack(texelPos).xy;
 
@@ -244,26 +245,19 @@ void main() {
 		}
 	}
 
-	#ifdef HANDHELD_LIGHTING
-		vec3 viewDir = viewPos * -worldDistInverse;
-		if (notParticle) {
-            vec3 viewNormal = mat3(gbufferModelView) * worldNormal;
-            vec3 viewGeoNormal = mat3(gbufferModelView) * worldGeoNormal;
-            vec3 diffuse = vec3(0.0);
-            HandheldLighting(
-                viewPos, viewGeoNormal, viewNormal, viewDir, vec3(1.0),
-                TRANSLUCENT_ROUGHNESS, f0, dither,
-                diffuse, lightingOut.rgb
-            );
-        } else {
-            vec3 specular = vec3(0.0);
-            HandheldLighting(
-                viewPos, viewDir, viewDir, viewDir, vec3(1.0),
-		        1.0, f0, dither,
-                lightingOut.rgb, specular
-            );
-        }
-	#endif
+    #ifdef HANDHELD_LIGHTING
+        vec3 viewDir = viewPos * -worldDistInverse;
+        vec3 viewNormal = notParticle ? mat3(gbufferModelView) * worldNormal : viewDir;
+        vec3 viewGeoNormal = notParticle ? mat3(gbufferModelView) * worldGeoNormal : viewDir;
+        vec3 diffuse = vec3(0.0);
+        vec3 specular = vec3(0.0);
+        HandheldLighting(
+            texelPos, viewPos, viewGeoNormal, viewNormal, viewDir, vec3(1.0),
+            notParticle ? TRANSLUCENT_ROUGHNESS : 1.0, f0, dither,
+            notParticle ? HANDHELD_SPECULAR : HANDHELD_DIFFUSE, diffuse, specular
+        );
+        lightingOut.rgb += notParticle ? specular : diffuse;
+    #endif
 
 	imageStore(colorimg3, texelPos, lightingOut);
 }
