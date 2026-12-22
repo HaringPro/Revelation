@@ -36,8 +36,8 @@ layout(location = 2) out vec2 motionVectorOut;
 #include "/lib/universal/Transform.glsl"
 #include "/lib/universal/Fetch.glsl"
 
-vec3 CrossClosestFragment(ivec2 texelPos, float depth) {
-	vec3 closest = vec3(vec2(texelPos), depth);
+vec3 CrossClosestFragment(ivec2 texelPos, float screenDepth) {
+	vec3 closest = vec3(vec2(texelPos), screenDepth);
 
 	ivec2 t1 = texelPos + ivec2( 1,  1);
 	ivec2 t2 = texelPos + ivec2(-1,  1);
@@ -88,18 +88,18 @@ vec3 historyClipAABB(vec3 history, vec3 center, vec3 extent) {
     #define loadInput loadSceneMain
 #endif
 
-vec4 TemporalReprojection(vec2 screenCoord, vec2 motionVector) {
-	ivec2 texel = uvToTexel(screenCoord + taaJitter * 0.5);
+vec4 TemporalReprojection(vec2 screenUv, vec2 motionVector) {
+	ivec2 texel = uvToTexel(screenUv + taaJitter * 0.5);
 
 	vec3 currData = loadInput(texel);
-	vec2 prevCoord = screenCoord + motionVector;
+	vec2 previousUv = screenUv + motionVector;
 
-	if (saturate(prevCoord) != prevCoord) return vec4(YCoCgToRGB(currData), 1.0);
+	if (saturate(previousUv) != previousUv) return vec4(YCoCgToRGB(currData), 1.0);
 
 	#ifdef TAA_SHARPEN
-		vec4 temporalData = textureCatmullRomFastAntiRing(colortex1, prevCoord);
+		vec4 temporalData = textureCatmullRomFastAntiRing(colortex1, previousUv);
 	#else
-		vec4 temporalData = texture(colortex1, prevCoord);
+		vec4 temporalData = texture(colortex1, previousUv);
 	#endif
 
 	vec3 prevData = RGBToYCoCg(temporalData.rgb);
@@ -134,7 +134,7 @@ vec4 TemporalReprojection(vec2 screenCoord, vec2 motionVector) {
 	#endif
 
 	// Subpixel sharpening
-	prevData = mix(prevData, currData, sdot(fract(prevCoord * originViewSize) - 0.5) * 0.5);
+	prevData = mix(prevData, currData, sdot(fract(previousUv * originViewSize) - 0.5) * 0.5);
 
 	float blendWeight = min(++temporalData.a, TAA_MAX_ACCUM_FRAMES);
 	blendWeight *= 1.0 + sqr(temporalContrast) * TAA_ANTIFLICKER;
@@ -149,49 +149,41 @@ void main() {
 
 	ivec2 texelPos = ivec2(gl_FragCoord.xy);
 
-	float depth = loadDepth0(texelPos);
+	float screenDepth = loadDepth0(texelPos);
 	#if SR_ENABLE
-		vec2 screenCoord = gl_FragCoord.xy * scaledTexelSize;
+		vec2 screenUv = gl_FragCoord.xy * scaledTexelSize;
 	#else
-		vec2 screenCoord = gl_FragCoord.xy * originTexelSize;
+		vec2 screenUv = gl_FragCoord.xy * originTexelSize;
 	#endif
 
+	SceneDepth depth = FetchMotionDepth(texelPos, screenDepth);
 	#if RENDER_MODE == 1
-		vec2 motionVector;
-		#if defined LOD_MOD
-			// Voxy LoD often does not write vanilla depth (depth ~= 1.0 but non-sky material).
-			// Detect it and use DH/VOXY reprojection path instead of fully disabling temporal effects.
-			uint materialID = loadMaterialPack(texelPos).y;
-			if (depth > 1.0 - EPS && materialID != MAT_SKY) {
-				float lodDepth = loadDepth0Lod(texelPos);
-				motionVector = ReprojectScreenPosLod(vec3(screenCoord, lodDepth)).xy - screenCoord;
-			} else
-		#endif
-		{
+		vec2 motionUv = screenUv;
 		#ifdef TAA_CLOSEST_FRAGMENT
-			vec3 closestFragment = CrossClosestFragment(texelPos, depth);
-			motionVector = ReprojectScreenPos(closestFragment).xy - closestFragment.xy;
-		#else
-			motionVector = ReprojectScreenPos(vec3(screenCoord, depth)).xy - screenCoord;
+			if (!depth.isLod) {
+				vec3 closestScreenPos = CrossClosestFragment(texelPos, screenDepth);
+				motionUv = closestScreenPos.xy;
+				depth.screenDepth = closestScreenPos.z;
+			}
 		#endif
-		}
+		vec2 motionVector = ReprojectScreenPos(motionUv, depth).xy - motionUv;
 
 		#if defined(MOTION_BLUR) || SR_ENABLE
             motionVectorOut = motionVector;
 		#endif
 
 		#ifdef TAA_ENABLED
-			temporalOut = TemporalReprojection(screenCoord, motionVector);
+			temporalOut = TemporalReprojection(screenUv, motionVector);
 		#else
 			temporalOut = vec4(loadInput(texelPos), 1.0);
 		#endif
 	#else
-		ivec2 srcTexel = uvToTexel(screenCoord + taaJitter * 0.5);
+		ivec2 srcTexel = uvToTexel(screenUv + taaJitter * 0.5);
 		temporalOut = vec4(loadInput(srcTexel), 1.0);
 
-		vec2 prevCoord = ReprojectScreenPos(vec3(screenCoord, depth)).xy;
-		if (distance(prevCoord, screenCoord) < EPS) {
-			vec4 prevData = texture(colortex1, prevCoord);
+		vec2 previousUv = ReprojectScreenPos(screenUv, depth).xy;
+		if (distance(previousUv, screenUv) < EPS) {
+			vec4 prevData = texture(colortex1, previousUv);
 
 			temporalOut.rgb = mix(prevData.rgb, temporalOut.rgb, rcp(++prevData.a));
 			temporalOut.a = prevData.a;

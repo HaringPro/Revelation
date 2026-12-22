@@ -18,7 +18,7 @@
 #if defined MC_NORMAL_MAP
 	out mat3 tbnMatrix;
 #else
-	out vec3 geoNormal;
+	out vec3 worldGeoNormal;
 #endif
 
 out vec4 vertColor;
@@ -34,10 +34,7 @@ in vec4 at_tangent;
 
 uniform int entityId;
 
-uniform mat4 gbufferModelViewInverse;
-
-uniform vec2 taaJitter;
-uniform vec2 renderScale;
+#include "/lib/universal/VertexTransform.glsl"
 
 //======// Main //================================================================================//
 void main() {
@@ -54,21 +51,14 @@ void main() {
 
 	lightmap = saturate((gl_MultiTexCoord1.xy - 8.0) * rcp(232.0));
 
-	vec3 viewPos = transMAD(gl_ModelViewMatrix, gl_Vertex.xyz);
-    gl_Position = project(gl_ProjectionMatrix, viewPos);
-    #ifdef SHOULD_APPLY_JITTER
-        gl_Position.xy += taaJitter * gl_Position.w;
-    #endif
-    #if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
-        gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0) * gl_Position.w;
-    #endif
+	gl_Position = ModelToClipPos(gl_Vertex.xyz);
 
 	#if defined MC_NORMAL_MAP
-		tbnMatrix[2] = mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal);
-		tbnMatrix[0] = mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * at_tangent.xyz);
+		tbnMatrix[2] = ModelToWorldDir(gl_Normal);
+		tbnMatrix[0] = ModelToWorldDir(at_tangent.xyz);
 		tbnMatrix[1] = signMul(cross(tbnMatrix[0], tbnMatrix[2]), at_tangent.w);
 	#else
-		geoNormal = mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal);
+		worldGeoNormal = ModelToWorldDir(gl_Normal);
 	#endif
 
 	materialID = entityId == PHYSICS_SNOW_ENTITY_ID ? MAT_WEAK_SSS : DecodeMaterialID(entityId);

@@ -33,7 +33,7 @@ in vec2 texCoord;
 in vec2 lightmap;
 flat in uint materialID;
 
-in vec3 worldPos;
+in vec3 feetPlayerPos;
 
 //======// Uniform //=============================================================================//
 
@@ -45,6 +45,7 @@ uniform sampler2D specular;
 
 //======// Function //============================================================================//
 
+#include "/lib/universal/Transform.glsl"
 #include "/lib/universal/Random.glsl"
 
 // Thanks to GeForceLegend
@@ -90,20 +91,20 @@ void main() {
     vec2 deltaUv1 = dFdx(texCoord);
     vec2 deltaUv2 = dFdy(texCoord);
 
-	vec3 deltaPos1 = dFdx(worldPos);
-	vec3 deltaPos2 = dFdy(worldPos);
+	vec3 dPlayerPosDx = dFdx(feetPlayerPos);
+	vec3 dPlayerPosDy = dFdy(feetPlayerPos);
 
-	vec3 geoNormal = normalize(cross(deltaPos1, deltaPos2));
+	vec3 worldGeoNormal = normalize(cross(dPlayerPosDx, dPlayerPosDy));
 
 	// Construct TBN matrix
 	#ifdef MC_NORMAL_MAP
-        vec3 tangentPerp = deltaPos2 * deltaUv1.x - deltaPos1 * deltaUv2.x;
-        vec3 tangent = normalize(cross(tangentPerp, geoNormal));
+        vec3 worldTangentPerp = dPlayerPosDy * deltaUv1.x - dPlayerPosDx * deltaUv2.x;
+        vec3 worldTangent = normalize(cross(worldTangentPerp, worldGeoNormal));
 
-        vec3 bitangentPerp = deltaPos2 * deltaUv1.y - deltaPos1 * deltaUv2.y;
-        vec3 bitangent = normalize(cross(bitangentPerp, geoNormal));
+        vec3 worldBitangentPerp = dPlayerPosDy * deltaUv1.y - dPlayerPosDx * deltaUv2.y;
+        vec3 worldBitangent = normalize(cross(worldBitangentPerp, worldGeoNormal));
 
-		mat3 tbnMatrix = mat3(tangent, bitangent, geoNormal);
+		mat3 tbnMatrix = mat3(worldTangent, worldBitangent, worldGeoNormal);
 	#endif
 
     #if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
@@ -121,11 +122,11 @@ void main() {
 	#endif
 
 	#if defined MC_NORMAL_MAP
-		vec3 normalTex = textureGrad(normals, texCoord, deltaUv1, deltaUv2).rgb;
-		DecodeNormalTex(normalTex);
-		vec3 normal = tbnMatrix * normalTex;
+		vec3 tangentNormal = textureGrad(normals, texCoord, deltaUv1, deltaUv2).rgb;
+		DecodeNormalTex(tangentNormal);
+		vec3 worldNormal = tbnMatrix * tangentNormal;
 	#else
-		vec3 normal = geoNormal;
+		vec3 worldNormal = worldGeoNormal;
 	#endif
 
 	#if defined PARALLAX && defined PARALLAX_SHADOW
@@ -140,18 +141,18 @@ void main() {
 
     // Render end portal
 	if (materialID == MAT_END_PORTAL) {
-		vec3 worldDir = normalize(worldPos);
+		vec3 worldDir = normalize(feetPlayerPos);
 		vec3 worldDirAbs = abs(worldDir);
 		vec3 sampleMask = step(maxOf(worldDirAbs), worldDirAbs);
 		vec3 samplePart = signMul(sampleMask, worldDir);
 		float intersection = 1.0 / dot(sampleMask, worldDirAbs);
-		vec3 sampleNDCRaw = samplePart - worldDir * intersection;
-		vec2 sampleNDC = sampleNDCRaw.xy * vec2(sampleMask.y + samplePart.z, 1.0 - sampleMask.y) + sampleNDCRaw.z * vec2(-samplePart.x, sampleMask.y);
-		vec2 portalCoord = sampleNDC * 0.5 + 0.5;
+		vec3 facePos = samplePart - worldDir * intersection;
+		vec2 faceNdc = facePos.xy * vec2(sampleMask.y + samplePart.z, 1.0 - sampleMask.y) + facePos.z * vec2(-samplePart.x, sampleMask.y);
+		vec2 portalUv = faceNdc * 0.5 + 0.5;
 
 		vec3 portalColor = vec3(0.0);
 		for (uint i = 0u; i < 16u; ++i) {
-			portalColor += textureGrad(tex, endPortalLayer(portalCoord, float(i + 1)), deltaUv1, deltaUv2).rgb * COLORS[i];
+			portalColor += textureGrad(tex, endPortalLayer(portalUv, float(i + 1)), deltaUv1, deltaUv2).rgb * COLORS[i];
 		}
 		albedo.rgb = portalColor;
 		specularTex = vec4(1.0, 0.0, vec2(254.0 / 255.0));
@@ -166,17 +167,17 @@ void main() {
 		bool brightGlyph = minOf(lightmap) > 0.99 && minOf(albedoTex.rgb) > 0.98;
 		id = brightGlyph ? MAT_GLOW : MAT_SOLID;
 	}
-	materialOut.y = WriteBuiltinMaterial(id, albedo.rgb, fract(worldPos + cameraPosition));
+	materialOut.y = WriteBuiltinMaterial(id, albedo.rgb, fract(FeetPlayerToWorldPos(feetPlayerPos)));
 
 	// Compute rain puddles
 	#if defined RAIN_PUDDLES && defined DIMENSION_OVERWORLD
 		if (wetnessCustom > EPS) {
-			ApplyRainPuddleMaterial(albedoOut.rgb, specularTex.rgb, worldPos, normal, geoNormal, lightmap.y);
+			ApplyRainPuddleMaterial(albedoOut.rgb, specularTex.rgb, feetPlayerPos, worldNormal, worldGeoNormal, lightmap.y);
 		}
 	#endif
 
-	normalOut.xy = OctEncodeSnorm(geoNormal);
-	normalOut.zw = OctEncodeSnorm(normal);
+	normalOut.xy = OctEncodeSnorm(worldGeoNormal);
+	normalOut.zw = OctEncodeSnorm(worldNormal);
 
 	materialOut.z = Pack2x8U(specularTex.xy);
 	materialOut.w = Pack2x8U(specularTex.zw);

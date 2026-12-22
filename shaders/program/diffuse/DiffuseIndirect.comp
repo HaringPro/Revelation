@@ -41,51 +41,22 @@ writeonly restrict uniform image2D colorimg3;
 #include "/lib/lighting/BRDF.glsl"
 #include "/lib/lighting/SSILVB.glsl"
 
-float GetClosestDepthN(ivec2 texel) {
-	float depth = 1.0;
-
-	for (uint i = 0u; i < 8u; ++i) {
-		ivec2 sampleTexel = offset3x3N[i] + texel;
-		float sampleDepth = loadDepth0(sampleTexel);
-		depth = min(depth, sampleDepth);
-	}
-
-	return depth;
-}
-
 //======// Main //================================================================================//
 void main() {
 	uvec2 localPos = RemapThread16x16(gl_LocalInvocationIndex);
 	ivec2 texelPos = ivec2(localPos + gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
 
 	ivec2 renderTexel = texelPos * 2 + checkerboardOffset2x2[frameCounter & 3u];
-	float depth = loadDepth0(renderTexel);
-	bool terrainCheck = lessThanFLT1(min(GetClosestDepthN(renderTexel), depth));
-	#if defined LOD_MOD
-		bool lodMask = !terrainCheck;
-		if (lodMask) {
-			depth = loadDepth0Lod(renderTexel);
-			terrainCheck = lessThanFLT1(depth);
-		}
-	#endif
 
-	if (terrainCheck) {
-		#if defined LOD_MOD
-			if (lodMask) depth = ViewToScreenDepth(ScreenToViewDepthLod(depth));
-		#endif
-
-		// Hand-depth correction
-		if (depth < 0.56) {
-			depth = depth * rcp(MC_HAND_DEPTH) + (0.5 - 0.5 / MC_HAND_DEPTH);
-		}
-
-		vec2 screenCoord = texelToUvScaled(renderTexel);
-		vec3 viewPos = ScreenToViewPos(vec3(screenCoord, depth));
+	SceneDepth depth;
+	if (FetchDiffuseDepth(renderTexel, depth)) {
+		vec2 screenUv = texelToUvScaled(renderTexel);
+		vec3 viewPos = ScreenToViewPos(screenUv, CorrectHandDepth(depth));
 
 		vec3 worldNormal = FetchSurfaceNormal(renderTexel);
 		float lightmapSky = Unpack2x8UY(loadMaterialPack(renderTexel).x);
 
-		vec4 result = CalculateSSILVB(screenCoord, viewPos, worldNormal, lightmapSky);
+		vec4 result = CalculateSSILVB(screenUv, viewPos, worldNormal, lightmapSky);
 		result.rgb = RGBToYCoCg(result.rgb); // Convert to YCoCg color space (for filtering)
 		imageStore(colorimg3, texelPos, result);
 	} else {

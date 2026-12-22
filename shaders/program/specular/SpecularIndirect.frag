@@ -54,16 +54,9 @@ void main() {
 		vec3 screenPos = vec3(gl_FragCoord.xy * scaledTexelSize, loadDepth0(texelPos));
 		if (screenPos.z > 1.0 - EPS) discard;
 
-		// Hand-depth correction
-		if (screenPos.z < 0.56) {
-			screenPos.z = screenPos.z * rcp(MC_HAND_DEPTH) + (0.5 - 0.5 / MC_HAND_DEPTH);
-		}
-
+		screenPos.z = CorrectHandDepth(screenPos.z);
 		vec3 viewPos = ScreenToViewPos(screenPos);
-
-		vec3 worldPos = mat3(gbufferModelViewInverse) * viewPos;
-		vec3 worldDir = normalize(worldPos);
-		worldPos += gbufferModelViewInverse[3].xyz;
+		vec3 worldDir = normalize(ViewToEyePlayerPos(viewPos));
 
 		vec3 worldNormal = FetchSurfaceNormal(texelPos);
 

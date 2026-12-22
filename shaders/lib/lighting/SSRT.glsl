@@ -12,62 +12,54 @@
 
 //================================================================================================//
 
-bool ScreenSpaceRaytrace(vec3 viewOrigin, vec3 viewDir, float dither, uint steps, out vec3 hitPos) {
-	vec3 rayOrigin = ViewToScreenPos(viewOrigin);
+float FetchRayDepth(ivec2 texel) {
+	return SceneToGbufferDepth(FetchSceneDepth(texel, loadDepth2(texel), lodDepthTex1));
+}
+
+bool ScreenSpaceRaytrace(vec3 viewOrigin, vec3 viewDir, float dither, uint steps, out vec3 hitScreenPos) {
+	vec3 screenOrigin = ViewToScreenPos(viewOrigin);
 
 	float maxViewT = step(viewDir.z, 0.0) * 1e23 - (viewOrigin.z + near) / viewDir.z;
-	vec3 rayDir = normalize(ViewToScreenPos(viewDir * maxViewT + viewOrigin) - rayOrigin);
-	rayDir *= minOf((step(0.0, rayDir) - rayOrigin) / rayDir);
+	vec3 screenDir = normalize(ViewToScreenPos(viewDir * maxViewT + viewOrigin) - screenOrigin);
+	screenDir *= minOf((step(0.0, screenDir) - screenOrigin) / screenDir);
 
 	float rSteps = 1.0 / float(steps);
-	vec3 rayStep = rayDir * rSteps;
-	float invDirZ = rcp(abs(rayStep.z));
+	vec3 screenStep = screenDir * rSteps;
+	float invScreenStepZ = rcp(abs(screenStep.z));
 
-	float compareTolerance = max(abs(rayStep.z), 1e-3 / sqr(viewOrigin.z));
-
-	#if defined LOD_MOD
-		float screenDepthSky = ViewToScreenDepth(ScreenToViewDepthLod(1.0));
-	#else
-		#define screenDepthSky 1.0
-	#endif
+	float compareTolerance = max(abs(screenStep.z), 1e-3 / sqr(viewOrigin.z));
 
 	float t = dither;
 
 	bool hit = false;
 	for (uint i = 0u; i < steps; ++i) {
-		hitPos = rayOrigin + rayStep * t;
+		hitScreenPos = screenOrigin + screenStep * t;
 
-		if (saturate(hitPos.xy) != hitPos.xy) break;
+		if (saturate(hitScreenPos.xy) != hitScreenPos.xy) break;
 
-		ivec2 sampleTexel = uvToTexelScaled(hitPos.xy);
-		float sampleDepth = loadDepth2(sampleTexel);
-		#if defined LOD_MOD
-			if (sampleDepth > 1.0 - EPS) sampleDepth = ViewToScreenDepth(ScreenToViewDepthLod(loadDepth1Lod(sampleTexel)));
-		#endif
+		ivec2 sampleTexel = uvToTexelScaled(hitScreenPos.xy);
+		float sampleDepth = FetchRayDepth(sampleTexel);
 
-		float depthDiff = sampleDepth - hitPos.z;
+		float depthDiff = sampleDepth - hitScreenPos.z;
 		if (abs(depthDiff + compareTolerance) < compareTolerance) {
 			hit = true;
-			// hitPos.z = sampleDepth;
+			// hitScreenPos.z = sampleDepth;
 			break;
 		}
 
-		t += clamp(depthDiff * invDirZ, 0.05, 1.0);
+		t += clamp(depthDiff * invScreenStepZ, 0.05, 1.0);
 	}
 
 	#ifdef SSRT_REFINEMENT
 	if (hit) {
 		// Refine hit position (binary search)
 		for (uint i = 0u; i < SSRT_REFINEMENT_STEPS; ++i) {
-			rayStep *= 0.5;
+			screenStep *= 0.5;
 
-			ivec2 sampleTexel = uvToTexelScaled(hitPos.xy);
-			float sampleDepth = loadDepth2(sampleTexel);
-			#if defined LOD_MOD
-				if (sampleDepth > 1.0 - EPS) sampleDepth = ViewToScreenDepth(ScreenToViewDepthLod(loadDepth1Lod(sampleTexel)));
-			#endif
+			ivec2 sampleTexel = uvToTexelScaled(hitScreenPos.xy);
+			float sampleDepth = FetchRayDepth(sampleTexel);
 
-			hitPos += signMul(rayStep, sampleDepth - hitPos.z);
+			hitScreenPos += signMul(screenStep, sampleDepth - hitScreenPos.z);
 		}
 	}
 	#endif

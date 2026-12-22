@@ -39,8 +39,8 @@ const ivec3 workGroups = ivec3(1, 1, 1);
 //======// Main //================================================================================//
 void main() {
 	// Compute illuminance
-	vec3 sunIlluminance = sunIrradiance * AtmosphereTransmittanceToSun(atmosphereViewPos, sunDirWorld);
-	vec3 moonIlluminance = moonIrradiance * AtmosphereTransmittanceToSun(atmosphereViewPos, moonDirWorld);
+	vec3 sunIlluminance = sunIrradiance * AtmosphereTransmittanceToSun(atmosphereCameraPos, sunDirWorld);
+	vec3 moonIlluminance = moonIrradiance * AtmosphereTransmittanceToSun(atmosphereCameraPos, moonDirWorld);
 	global.directIlluminance = sunIlluminance + moonIlluminance;
 
 	// Avoid the misalignment at sunrise and sunset
@@ -54,14 +54,14 @@ void main() {
             const float size = CLOUD_SHADOW_DISTANCE * 32.0;
             const float zFar = CLOUD_SHADOW_DISTANCE * 32.0;
 
-            const mat4 shadowProj = mat4(
+            const mat4 cloudShadowProjection = mat4(
                 2.0 / size, 0.0, 0.0, 0.0,
                 0.0, 2.0 / size, 0.0, 0.0,
                 0.0, 0.0, -2.0 / zFar, 0.0,
                 0.0, 0.0, -1.0, 1.0
             );
 
-            const mat4 shadowProjInv = mat4(
+            const mat4 cloudShadowProjectionInverse = mat4(
                 0.5 * size, 0.0, 0.0, 0.0,
                 0.0, 0.5 * size, 0.0, 0.0,
                 0.0, 0.0, -0.5 * zFar, 0.0,
@@ -69,8 +69,8 @@ void main() {
             );
 
             cloud.prevShadowViewProj = cloud.shadowViewProj;
-            cloud.shadowViewProj = shadowProj * shadowModelView;
-            cloud.shadowViewProjInv = shadowModelViewInverse * shadowProjInv;
+            cloud.shadowViewProj = cloudShadowProjection * shadowModelView;
+            cloud.shadowViewProjInv = shadowModelViewInverse * cloudShadowProjectionInverse;
         #endif
 
         cloud.upscaleJitter = Halton23(frameCounter + 211);

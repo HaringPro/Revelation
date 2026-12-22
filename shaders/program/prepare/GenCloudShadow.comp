@@ -47,12 +47,12 @@ void main() {
     ivec2 offset = checkerboardOffset2x2[frameCounter & 3];
     if ((tid & 1) == offset || frameCounter == 0) {
         vec2 uv = (vec2(tid) + 0.5) / size;
-        vec3 worldPos = SetupCloudShadowPos(uv);
-        vec3 rayPos = worldPos + atmosphereViewPos;
+        vec3 feetPlayerPos = CloudShadowUvToFeetPlayerPos(uv);
+        vec3 atmospherePos = feetPlayerPos + atmosphereCameraPos;
 
-        // vec2 intersection = RaySphericalShellIntersection(rayPos, shadowDirWorld, cloudLayer0.minHeight, cloudLayer0.maxHeight);
-        float top = RaySphereIntersection(rayPos, shadowDirWorld, cloudLayer0.maxHeight).y;
-	    float bottom = RaySphereIntersection(rayPos, shadowDirWorld, cloudLayer0.minHeight).y;
+        // vec2 intersection = RaySphericalShellIntersection(atmospherePos, shadowDirWorld, cloudLayer0.minHeight, cloudLayer0.maxHeight);
+        float top = RaySphereIntersection(atmospherePos, shadowDirWorld, cloudLayer0.maxHeight).y;
+	    float bottom = RaySphereIntersection(atmospherePos, shadowDirWorld, cloudLayer0.minHeight).y;
         float tMax = clamp(top - bottom, 0.0, 1e5);
         float tNorm = saturate(tMax * 1e-5);
 
@@ -60,20 +60,20 @@ void main() {
         float stepCount = floor(float(CLOUD_SHADOW_SAMPLES) * (1.0 + tNorm));
         float stepLength = tMax * rcp(stepCount);
         vec3 rayStep = shadowDirWorld * stepLength;
-        rayPos += shadowDirWorld * bottom;
+        atmospherePos += shadowDirWorld * bottom;
 
         float dither = BlueNoise(tid, frameCounter >> 2);
-        rayPos += rayStep * dither;
+        atmospherePos += rayStep * dither;
 
         float extinction = 0.0;
         const float threshold = -log2(cloudMinTransmittance) / cloudLayer0.coeff.extinction;
 
         // Raymarch along the light vector
-        for (uint i = 0u; i < uint(stepCount) && extinction < threshold; ++i, rayPos += rayStep) {
-            float heightFraction = length(rayPos) * rcp(cloudLayer0.thickness) - cloudLayer0.minHeight / cloudLayer0.thickness;
+        for (uint i = 0u; i < uint(stepCount) && extinction < threshold; ++i, atmospherePos += rayStep) {
+            float heightFraction = length(atmospherePos) * rcp(cloudLayer0.thickness) - cloudLayer0.minHeight / cloudLayer0.thickness;
 
             float temp;
-            extinction += CloudVolumeDensity(rayPos, heightFraction, temp, cloudDensityModeBase) * stepLength;
+            extinction += CloudVolumeDensity(atmospherePos, heightFraction, temp, cloudDensityModeBase) * stepLength;
         }
 
         float transmittance = exp2(-rLOG2 * cloudLayer0.coeff.extinction * extinction);
@@ -83,12 +83,12 @@ void main() {
         float cloudShadow = oms(strength) + transmittance * strength;
 
         // Reproject and accumulate
-        vec3 cloudMidPos = worldPos + shadowDirWorld * (top + bottom) * 0.5;
-        vec2 prevUV = WorldToCloudShadowPrevScreenPos(cloudMidPos).xy;
+        vec3 midFeetPlayerPos = feetPlayerPos + shadowDirWorld * (top + bottom) * 0.5;
+        vec2 previousUv = FeetPlayerToCloudShadowScreenPos(midFeetPlayerPos, cloud.prevShadowViewProj).xy;
 
-        if (saturate(prevUV) == prevUV && !historyReset) {
+        if (saturate(previousUv) == previousUv && !historyReset) {
             const float alpha = rcp(16.0);
-            float prevValue = textureLod(cloudShadowTex, prevUV, 0.0).x;
+            float prevValue = textureLod(cloudShadowTex, previousUv, 0.0).x;
             cloudShadow = mix(prevValue, cloudShadow, alpha);
         }
 

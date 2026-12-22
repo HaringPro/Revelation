@@ -33,12 +33,12 @@ mat2x3 AnalyticWaterFog(float skylight, float waterDepth, float LdotV) {
 		return saturate(1.0 - 32.0 * distance(flatProjectOffset, projectOffset)) * exp2(-rLOG2 * waterExtinction * waterDepth);
 	}
 
-	mat2x3 RaymarchWaterFog(vec3 worldPos, float dither) {
-		float rayLength = sdot(worldPos);
+	mat2x3 RaymarchWaterFog(vec3 eyePlayerPos, float dither) {
+		float rayLength = sdot(eyePlayerPos);
 		float norm = inversesqrt(rayLength);
 		rayLength = min(rayLength * norm, lodRenderDist);
 
-		vec3 worldDir = worldPos * norm;
+		vec3 worldDir = eyePlayerPos * norm;
 		vec3 flatRefractDir = refract(-shadowDirWorld, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
 		vec3 flatProjectOffset = flatRefractDir * abs(1.0 / flatRefractDir.y);
 
@@ -51,11 +51,8 @@ mat2x3 AnalyticWaterFog(float skylight, float waterDepth, float LdotV) {
 		vec3 weightScale = extinctionRatio * sampleOpacity / maxEps(opacity);
 		float distanceScale = rcp(rLOG2 * sampleExtinction);
 
-		vec3 shadowDir = mat3(shadowModelView) * worldDir;
-			shadowDir = diagonal3(shadowProjection) * shadowDir;
-
-		vec3 shadowStart = transMAD(shadowModelView, gbufferModelViewInverse[3].xyz);
-			shadowStart = projMAD(shadowProjection, shadowStart);
+		vec3 shadowClipDir = WorldToShadowClipDir(worldDir);
+		vec3 shadowClipStart = FeetPlayerToShadowClipPos(gbufferModelViewInverse[3].xyz);
 
 		float phase = WaterPhase(dot(shadowDirWorld, worldDir));
 		vec3 sunScatter = phase * global.directIlluminance;
@@ -71,8 +68,8 @@ mat2x3 AnalyticWaterFog(float skylight, float waterDepth, float LdotV) {
 			float t = -logSurvival * distanceScale;
 			vec3 weight = weightScale * exp2(logSurvival * extinctionRatio) / sampleSurvival;
 
-			vec3 shadowPos = shadowStart + shadowDir * t;
-			vec3 shadowScreenPos = DistortShadowSpace(shadowPos) * 0.5 + 0.5;
+			vec3 shadowClipPos = shadowClipStart + shadowClipDir * t;
+			vec3 shadowScreenPos = ShadowClipToScreenPos(shadowClipPos);
 			vec3 directVisibility = vec3(1.0);
 			if (saturate(shadowScreenPos) == shadowScreenPos) {
 				float sampleShadow = texture(shadowtex1, shadowScreenPos);

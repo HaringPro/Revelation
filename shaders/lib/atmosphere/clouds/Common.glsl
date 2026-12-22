@@ -158,22 +158,20 @@ float remap(float value, float orignalMin, float orignalMax, float newMin, float
 	return newMin + saturate((value - orignalMin) / (orignalMax - orignalMin)) * (newMax - newMin);
 }
 
-vec3 SetupCloudShadowPos(vec2 coord) {
-	vec3 shadowPos = vec3(coord * 2.0 - 1.0, 0.0);
-	shadowPos.xy *= rcp(2.0 - length(shadowPos.xy));
-	return transMAD(cloud.shadowViewProjInv, shadowPos);
+vec3 CloudShadowUvToFeetPlayerPos(vec2 shadowUv) {
+	vec3 shadowNdcPos = vec3(ScreenToNdcPos(shadowUv, NO_JITTER), 0.0);
+	shadowNdcPos.xy *= rcp(2.0 - length(shadowNdcPos.xy));
+	return transMAD(cloud.shadowViewProjInv, shadowNdcPos);
 }
 
-vec3 WorldToCloudShadowScreenPos(vec3 worldPos) {
-	vec3 shadowPos = transMAD(cloud.shadowViewProj, worldPos);
-	shadowPos.xy *= rcp(length(shadowPos.xy) * 0.5 + 0.5);
-	return shadowPos * 0.5 + 0.5;
+vec3 FeetPlayerToCloudShadowScreenPos(vec3 feetPlayerPos, mat4 shadowViewProj) {
+	vec3 shadowNdcPos = transMAD(shadowViewProj, feetPlayerPos);
+	shadowNdcPos.xy *= rcp(length(shadowNdcPos.xy) * 0.5 + 0.5);
+	return NdcToScreenPos(shadowNdcPos, NO_JITTER);
 }
 
-vec3 WorldToCloudShadowPrevScreenPos(vec3 worldPos) {
-	vec3 shadowPos = transMAD(cloud.prevShadowViewProj, worldPos);
-	shadowPos.xy *= rcp(length(shadowPos.xy) * 0.5 + 0.5);
-	return shadowPos * 0.5 + 0.5;
+vec3 FeetPlayerToCloudShadowScreenPos(vec3 feetPlayerPos) {
+	return FeetPlayerToCloudShadowScreenPos(feetPlayerPos, cloud.shadowViewProj);
 }
 
 #endif // INCLUDE_LIB_CLOUDS_COMMON

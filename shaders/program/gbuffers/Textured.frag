@@ -28,7 +28,7 @@ layout(location = 3) out float parallaxOffsetOut;
 
 //======// Input //===============================================================================//
 
-in vec3 worldPos;
+in vec3 feetPlayerPos;
 
 in vec4 vertColor;
 in vec2 texCoord;
@@ -72,9 +72,9 @@ void main() {
 		materialOut.zw = uvec2(0);
 	#endif
 
-	vec3 geoNormal = normalize(cross(dFdx(worldPos), dFdy(worldPos)));
+	vec3 worldGeoNormal = normalize(cross(dFdx(feetPlayerPos), dFdy(feetPlayerPos)));
 
-	normalOut.xy = OctEncodeSnorm(geoNormal);
+	normalOut.xy = OctEncodeSnorm(worldGeoNormal);
 	normalOut.zw = normalOut.xy;
 
 	#if defined PARALLAX && defined PARALLAX_SHADOW

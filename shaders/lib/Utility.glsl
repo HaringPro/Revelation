@@ -41,6 +41,7 @@
 #include "/lib/utility/Compat.glsl"
 #include "/lib/utility/Math.glsl"
 #include "/lib/utility/Matrix.glsl"
+#include "/lib/utility/Projection.glsl"
 #include "/lib/utility/Pack.glsl"
 #include "/lib/utility/MaterialID.glsl"
 #include "/lib/utility/Color.glsl"

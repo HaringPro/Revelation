@@ -74,21 +74,20 @@ void main() {
 	uvec2 localPos = RemapThread16x16(gl_LocalInvocationIndex);
 	ivec2 texelPos = ivec2(localPos + gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
 
-	vec2 coord = (vec2(texelPos) + cloud.upscaleJitter) * scaledTexelSize;
+	vec2 screenUv = (vec2(texelPos) + cloud.upscaleJitter) * scaledTexelSize;
 
 	#ifdef CLOUD_TAAU_ENABLED
-		coord *= float(CLOUD_TAAU_SCALE);
+		screenUv *= float(CLOUD_TAAU_SCALE);
 	#endif
 
 	CloudRenderResult result = CloudRenderResult(vec3(0.0), 1.0, 0.0);
 
-	if (SkyCheck4x4(scaleScreenUv(coord))) {
+	if (SkyCheck4x4(scaleScreenUv(screenUv))) {
 		vec2 noise = SampleStbnVec2(texelPos, frameCounter + 11);
 
-		vec3 viewDir  = ScreenToViewDirRaw(coord);
-		vec3 worldDir = mat3(gbufferModelViewInverse) * viewDir;
+		vec3 worldDir = ScreenToWorldDir(screenUv, gbufferProjectionInverse, NO_JITTER);
 
-		vec3 skyRadiance = AtmosphereSkyView(atmosphereViewPos, worldDir, sunDirWorld);
+		vec3 skyRadiance = AtmosphereSkyView(atmosphereCameraPos, worldDir, sunDirWorld);
 		result = RenderClouds(worldDir, noise, skyRadiance);
 	}
 

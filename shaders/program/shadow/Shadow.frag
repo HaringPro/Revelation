@@ -23,7 +23,7 @@ layout(location = 1) out vec4 shadowcolor1Out;
 //======// Input //===============================================================================//
 
 in vec2 texCoord;
-in vec3 vectorData; // Minecraft position in water, vertColor in other materials
+in vec3 vectorData; // World position in water, vertColor in other materials
 
 flat in uint materialID;
 
@@ -42,8 +42,8 @@ uniform sampler2D tex;
 //======// Main //================================================================================//
 void main() {
 	if (materialID == MAT_WATER) {
-		vec3 waveNormal = CalculateWaterNormal(vectorData.xz);
-		shadowcolor1Out = vec4(waveNormal.xzy * 0.5 + 0.5, 1.0);
+		vec3 tangentNormal = CalculateWaterTangentNormal(vectorData.xz);
+		shadowcolor1Out = vec4(tangentNormal.xzy * 0.5 + 0.5, 1.0);
 	} else {
 		vec4 albedo = texture(tex, texCoord);
 		if (albedo.a < max(0.01, alphaTestRef)) discard;

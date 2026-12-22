@@ -37,7 +37,7 @@ in vec4 vertColor;
 in vec2 lightmap;
 flat in uint materialID;
 
-in vec3 worldPos;
+in vec3 feetPlayerPos;
 
 //======// Function //============================================================================//
 
@@ -56,7 +56,7 @@ in vec3 worldPos;
 //======// Main //================================================================================//
 void main() {
 	ivec2 texelPos = ivec2(gl_FragCoord.xy);
-	float alpha = smoothstep(sqr(far - 32.0), sqr(far - 16.0), sdot(worldPos));
+	float alpha = smoothstep(sqr(far - 32.0), sqr(far - 16.0), sdot(feetPlayerPos));
 	float dither = BlueNoise(texelPos, frameCounter);
 
 	if (alpha < dither || lessThanFLT1(loadDepth0(texelPos))) {
@@ -64,37 +64,31 @@ void main() {
 		return;
 	}
 
-	vec3 geoNormal = normalize(cross(dFdx(worldPos), dFdy(worldPos)));
-	normalOut.xy = OctEncodeSnorm(geoNormal);
+	vec3 worldGeoNormal = normalize(cross(dFdx(feetPlayerPos), dFdy(feetPlayerPos)));
+	normalOut.xy = OctEncodeSnorm(worldGeoNormal);
 
 	if (materialID == MAT_WATER) { // water
-		vec3 worldDir = normalize(worldPos - gbufferModelViewInverse[3].xyz);
-
 		#ifdef PHYSICS_OCEAN
 			WavePixelData wave = physics_wavePixel(physics_localPosition.xz, physics_localWaviness, physics_iterationsNormal, physics_gameTime);
 
 			vec3 worldNormal = wave.normal;
 		#else
-			mat3 tbnMatrix = BuildOrthonormalBasis(geoNormal);
+			mat3 tbnMatrix = BuildOrthonormalBasis(worldGeoNormal);
 
-			vec3 minecraftPos = worldPos + cameraPosition;
-			#ifdef WATER_PARALLAX
-				vec3 worldNormal = CalculateWaterNormal(minecraftPos, worldDir * tbnMatrix);
-			#else
-				vec3 worldNormal = CalculateWaterNormal(minecraftPos.xz);
-			#endif
-
-			worldNormal = tbnMatrix * worldNormal;
+			vec3 worldPos = FeetPlayerToWorldPos(feetPlayerPos);
+			vec3 worldDir = normalize(FeetPlayerToEyePlayerPos(feetPlayerPos));
+			vec3 worldNormal = CalculateWaterWorldNormal(worldPos, worldDir, tbnMatrix);
 		#endif
 
-		float depthBack = loadDepth1Lod(texelPos);
-		vec3 viewPosBack = ScreenToViewPosLod(vec3(gl_FragCoord.xy * scaledTexelSize, depthBack));
-		vec3 worldPosBack = transMAD(gbufferModelViewInverse, viewPosBack);
+		vec2 screenUv = gl_FragCoord.xy * scaledTexelSize;
+		SceneDepth backDepth = SceneDepth(texelFetch(lodDepthTex1, texelPos, 0).x, true);
+		vec3 backViewPos = ScreenToViewPos(screenUv, backDepth);
+		vec3 backFeetPlayerPos = ViewToFeetPlayerPos(backViewPos);
 
 		vec2 encodedNormal = OctEncodeSnorm(worldNormal);
 		normalOut.zw = encodedNormal;
 
-        float waterDepth = distance(worldPos, worldPosBack) * rcp255;
+        float waterDepth = distance(feetPlayerPos, backFeetPlayerPos) * rcp255;
 		waterOut = vec4(waterDepth, Pack2x8(encodedNormal * 0.5 + 0.5), 0.0, 1.0);
 	} else {
 		normalOut.zw = normalOut.xy;

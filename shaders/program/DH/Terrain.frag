@@ -23,8 +23,8 @@ layout(location = 2) out vec4 normalOut;
 
 //======// Input //===============================================================================//
 
-flat in vec3 geoNormal;
-in vec3 worldPos;
+flat in vec3 worldGeoNormal;
+in vec3 feetPlayerPos;
 
 in vec3 vertColor;
 in vec2 lightmap;
@@ -36,11 +36,12 @@ flat in uint materialID;
 
 //======// Function //============================================================================//
 
+#include "/lib/universal/Transform.glsl"
 #include "/lib/universal/Random.glsl"
 
 //======// Main //================================================================================//
 void main() {
-	float alpha = smoothstep(sqr(far - 32.0), sqr(far - 16.0), sdot(worldPos));
+	float alpha = smoothstep(sqr(far - 32.0), sqr(far - 16.0), sdot(feetPlayerPos));
 	float dither = BlueNoise(ivec2(gl_FragCoord.xy), frameCounter);
 
 	if (alpha < dither) {
@@ -60,9 +61,9 @@ void main() {
 		const float res = 8.0;
 		const float strength = 0.5;
 
-		mat3 tbnMatrix = BuildOrthonormalBasis(geoNormal);
+		mat3 tbnMatrix = BuildOrthonormalBasis(worldGeoNormal);
 
-		vec2 noisePos = ((worldPos + cameraPosition) * tbnMatrix).xy;
+		vec2 noisePos = (FeetPlayerToWorldPos(feetPlayerPos) * tbnMatrix).xy;
 		float noise = texture(noisetex, noisePos * (res / 256.0)).x * 2.0;
 
 		albedoOut.rgb = pow(albedoOut.rgb, vec3(mix(1.0, noise, strength)));
@@ -80,6 +81,6 @@ void main() {
 	#endif
 	materialOut.zw = uvec2(0);
 
-	normalOut.xy = OctEncodeSnorm(geoNormal);
+	normalOut.xy = OctEncodeSnorm(worldGeoNormal);
 	normalOut.zw = normalOut.xy;
 }

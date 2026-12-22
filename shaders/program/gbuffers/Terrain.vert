@@ -44,6 +44,8 @@ in vec4 at_tangent;
 
 //======// Function //============================================================================//
 
+#include "/lib/universal/VertexTransform.glsl"
+#include "/lib/universal/Transform.glsl"
 #include "/lib/surface/Foliage.glsl"
 
 //======// Main //================================================================================//
@@ -53,28 +55,28 @@ void main() {
 
 	lightmap = saturate((gl_MultiTexCoord1.xy - 8.0) * rcp(232.0));
 
-	vec3 worldPos = transMAD(gbufferModelViewInverse, transMAD(gl_ModelViewMatrix, gl_Vertex.xyz));
+	vec3 feetPlayerPos = ViewToFeetPlayerPos(ModelToViewPos(gl_Vertex.xyz));
 
 	materialID = DecodeMaterialID(int(mc_Entity.x));
 
 	// Unlabelled foliage detection
 	#ifdef UNLABELLED_FOILAGE_DETECTION
 		// Crossed plant quads are vertical and diagonal in block space.
-        vec3 absNormal = abs(gl_Normal);
-		if (mc_Entity.x < float(MATERIAL_PROPERTY_BASE) && absNormal.y < 0.02 && minOf(absNormal.xz) > 0.6) {
+        vec3 absModelNormal = abs(gl_Normal);
+		if (mc_Entity.x < float(MATERIAL_PROPERTY_BASE) && absModelNormal.y < 0.02 && minOf(absModelNormal.xz) > 0.6) {
 			materialID = MAT_STATIC_PLANT;
 		}
 	#endif
 
 	// Encode normal and tangent
-	vec3 normal = mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal);
-	normalPack = packSnorm2x16(OctEncodeSnorm(normal));
+	vec3 worldGeoNormal = ModelToWorldDir(gl_Normal);
+	normalPack = packSnorm2x16(OctEncodeSnorm(worldGeoNormal));
 	#if defined MC_NORMAL_MAP || defined AUTO_GENERATED_NORMAL
-		vec3 tangent = mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * at_tangent.xyz);
-		tangentPack = bitfieldInsert(PackSnorm3x10(tangent), uint(at_tangent.w < 0.0), 30, 1);
+		vec3 worldTangent = ModelToWorldDir(at_tangent.xyz);
+		tangentPack = bitfieldInsert(PackSnorm3x10(worldTangent), uint(at_tangent.w < 0.0), 30, 1);
 	#endif
 
-	ApplyFoliageDisplacement(worldPos, materialID, lightmap.y, step(gl_MultiTexCoord0.y, mc_midTexCoord.y));
+	ApplyFoliageDisplacement(feetPlayerPos, materialID, lightmap.y, step(gl_MultiTexCoord0.y, mc_midTexCoord.y));
 
 	#if defined PARALLAX || defined AUTO_GENERATED_NORMAL
         vec2 halfSize = abs(texCoord - mc_midTexCoord);
@@ -82,12 +84,6 @@ void main() {
 		tileOffset = mc_midTexCoord - halfSize;
 	#endif
 
-	vec3 viewPos = transMAD(gbufferModelView, worldPos);
-    gl_Position = project(gl_ProjectionMatrix, viewPos);
-    #ifdef SHOULD_APPLY_JITTER
-        gl_Position.xy += taaJitter * gl_Position.w;
-    #endif
-    #if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
-        gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0) * gl_Position.w;
-    #endif
+	vec3 viewPos = FeetPlayerToViewPos(feetPlayerPos);
+	gl_Position = ViewToClipPos(viewPos);
 }

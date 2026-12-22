@@ -39,6 +39,7 @@ layout(rgba16f) restrict uniform image2D colorimg15;
 #include "/lib/universal/Random.glsl"
 
 #include "/lib/universal/Transform.glsl"
+#include "/lib/universal/Fetch.glsl"
 #include "/lib/post/DOF.glsl"
 
 struct DofGatherSample {
@@ -201,27 +202,13 @@ vec4 DofFilter(ivec2 texelPos) {
 	return vec4(filteredColor, fogMask);
 }
 
-float DofResolveFocusViewDepth(ivec2 texelPos, float screenDepth) {
-	#if defined LOD_MOD
-		if (screenDepth > 1.0 - EPS) {
-			return -ScreenToViewDepthLod(loadDepth1Lod(texelPos));
-		}
-	#endif
-
-	return -ScreenToViewDepth(screenDepth);
-}
-
 float DofLoadFocusViewDepth(ivec2 texelPos) {
 	#ifdef DOF_FOCUS_IGNORE_HAND
 		float screenDepth = loadDepth2(texelPos);
 	#else
-		float screenDepth = loadDepth1(texelPos);
-
-		if (screenDepth < 0.56) {
-			screenDepth = screenDepth * rcp(MC_HAND_DEPTH) + (0.5 - 0.5 / MC_HAND_DEPTH);
-		}
+		float screenDepth = CorrectHandDepth(loadDepth1(texelPos));
 	#endif
-	return DofResolveFocusViewDepth(texelPos, screenDepth);
+	return -ScreenDepthToViewZ(FetchSceneDepth(texelPos, screenDepth, lodDepthTex1));
 }
 
 float DofFindFocusTarget() {

@@ -25,8 +25,8 @@ out vec2 lightmap;
 //======// Uniform //=============================================================================//
 
 uniform int renderStage;
-uniform vec2 taaJitter;
-uniform vec2 renderScale;
+
+#include "/lib/universal/VertexTransform.glsl"
 
 //======// Main //================================================================================//
 void main() {
@@ -38,12 +38,5 @@ void main() {
 		lightmap = vec2(0.0);
 	}
 
-	vec3 viewPos = transMAD(gl_ModelViewMatrix, gl_Vertex.xyz);
-    gl_Position = project(gl_ProjectionMatrix, viewPos);
-    #ifdef SHOULD_APPLY_JITTER
-        gl_Position.xy += taaJitter * gl_Position.w;
-    #endif
-    #if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
-        gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0) * gl_Position.w;
-    #endif
+	gl_Position = ModelToClipPos(gl_Vertex.xyz);
 }

@@ -109,8 +109,8 @@ void main() {
 	float frameIndex = texelFetch(colortex2, texelPos, 0).a;
 	float historyFactor = saturate(frameIndex * 0.1);
 
-	vec3 viewDir  = ScreenToViewDirRaw(texelToUvScaled(texelPos));
-	vec3 viewGeoNormal = mat3(gbufferModelView) * FetchGeometryNormal(texelPos);
+	vec3 viewDir  = ScreenToViewDir(texelToUvScaled(texelPos), gbufferProjectionInverse, NO_JITTER);
+	vec3 viewGeoNormal = WorldToViewDir(FetchGeometryNormal(texelPos));
 
 	float NdotV = abs(dot(viewGeoNormal, viewDir));
 	vec2 stride = oms(abs(viewGeoNormal.xy) * oms(NdotV)) * ldexp(2.0, FILTER_PASS_INDEX);
@@ -122,7 +122,7 @@ void main() {
 	float sigmaL = -inversesqrt(maxEps(variance)) * historyFactor;
 	float sigmaN = -16.0 * historyFactor;
 
-	vec3 centerNormal = OctDecodeSnorm(normalDepthData.xy);
+	vec3 centerWorldNormal = OctDecodeSnorm(normalDepthData.xy);
 
 	float sumWeight = 1.0;
 	// filteredColVar *= vec4(vec3(sumWeight), sumWeight * sumWeight);
@@ -142,7 +142,7 @@ void main() {
 
 			float weight = saturate(fma(abs(sampleAux.z - normalDepthData.z), invThresholdZ, 1.0));
 
-			float logWeightN = fastAcos(saturate(dot(OctDecodeSnorm(sampleAux.xy), centerNormal))) * sigmaN;
+			float logWeightN = fastAcos(saturate(dot(OctDecodeSnorm(sampleAux.xy), centerWorldNormal))) * sigmaN;
 			float logWeightL = abs(sampleLuma - centerLuma) * sigmaL;
 			weight *= saturate(approxExp(logWeightN + logWeightL));
 

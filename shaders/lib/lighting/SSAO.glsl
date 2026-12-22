@@ -8,7 +8,7 @@
 
 //================================================================================================//
 
-float CalculateSSAO(vec2 coord, vec3 viewPos, vec3 normal, vec2 dir) {
+float CalculateSSAO(vec2 screenUv, vec3 viewPos, vec3 viewNormal, vec2 dir) {
 	const float rSteps = 1.0 / float(SSAO_SAMPLES);
 	float maxSqLen = sqr(viewPos.z) * 0.25;
 	float rMaxSqLen = 1.0 / maxSqLen;
@@ -23,25 +23,15 @@ float CalculateSSAO(vec2 coord, vec3 viewPos, vec3 normal, vec2 dir) {
 	for (uint i = 0u; i < SSAO_SAMPLES; ++i, dir *= goldenRotate) {
 		radius += rayStep;
 
-		vec2 sampleCoord = coord + dir * radius;
-		float sampleDepth = loadDepth0(uvToTexelScaled(sampleCoord));
-		if (sampleDepth < 0.56) continue;
+		vec2 sampleUv = screenUv + dir * radius;
+		SceneDepth depth = FetchSceneDepth(uvToTexelScaled(sampleUv));
+		if (IsHandDepth(depth)) continue;
 
-		#if defined LOD_MOD
-			vec3 difference;
-			if (sampleDepth > 1.0 - EPS) {
-				sampleDepth = loadDepth0Lod(uvToTexelScaled(sampleCoord));
-				difference = ScreenToViewPosLod(vec3(sampleCoord, sampleDepth)) - viewPos;
-			} else {
-				difference = ScreenToViewPos(vec3(sampleCoord, sampleDepth)) - viewPos;
-			}
-		#else
-			vec3 difference = ScreenToViewPos(vec3(sampleCoord, sampleDepth)) - viewPos;
-		#endif
+		vec3 viewOffset = ScreenToViewPos(sampleUv, depth) - viewPos;
 
-		float diffSqLen = sdot(difference);
+		float diffSqLen = sdot(viewOffset);
 		if (diffSqLen > EPS && diffSqLen < maxSqLen) {
-			float cosAngle = saturate(dot(normal, difference * inversesqrt(diffSqLen)));
+			float cosAngle = saturate(dot(viewNormal, viewOffset * inversesqrt(diffSqLen)));
 			sum += cosAngle * saturate(1.0 - diffSqLen * rMaxSqLen);
 		}
 	}

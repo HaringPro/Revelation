@@ -145,8 +145,8 @@ CloudRenderResult RenderClouds(vec3 rayDir, vec2 noise, vec3 skyRadiance) {
 
 	float LdotV = dot(lightDir, rayDir);
 
-	float r = atmosphereViewHeight; // length(atmosphereViewPos)
-	float mu = rayDir.y; // dot(atmosphereViewPos, rayDir) / r
+	float r = atmosphereViewHeight; // length(atmosphereCameraPos)
+	float mu = rayDir.y; // dot(atmosphereCameraPos, rayDir) / r
 
 	// Compute phase function
 	float phase = SampleCloudPhaseLutScalar(LdotV, CLOUD_PHASE_CU);
@@ -176,7 +176,7 @@ CloudRenderResult RenderClouds(vec3 rayDir, vec2 noise, vec3 skyRadiance) {
                 float invStepCount = rcp(stepCount);
 				float stepLength = tMax * invStepCount;
 
-				vec3 startPos = atmosphereViewPos + rayDir * intersection.x;
+				vec3 startPos = atmosphereCameraPos + rayDir * intersection.x;
 
 				float sumDist = 0.0;
 
@@ -297,7 +297,7 @@ CloudRenderResult RenderClouds(vec3 rayDir, vec2 noise, vec3 skyRadiance) {
 
 		if (intersection.y > 0.0 && (!planetIntersection || r > cloudLayer2.minHeight)) {
 			float rayLength = r > cloudLayer2.minHeight ? intersection.x : intersection.y;
-			vec3 rayPos = rayDir * rayLength + atmosphereViewPos;
+			vec3 rayPos = rayDir * rayLength + atmosphereCameraPos;
 
 			vec3 cloudTemp = RenderCloudHigh(rayPos, lightDir, noise.y, LdotV);
 
@@ -316,7 +316,7 @@ CloudRenderResult RenderClouds(vec3 rayDir, vec2 noise, vec3 skyRadiance) {
 	#endif
 
 	if (lessThanFLT1(result.transmittance)) {
-		vec3 cloudPos = atmosphereViewPos + rayDir * result.frontDepth;
+		vec3 cloudPos = atmosphereCameraPos + rayDir * result.frontDepth;
 
 		// Compute illumination to clouds
 		vec3 sunIlluminance = sunIrradiance * AtmosphereTransmittanceToSun(cloudPos, sunDirWorld);
@@ -331,10 +331,10 @@ CloudRenderResult RenderClouds(vec3 rayDir, vec2 noise, vec3 skyRadiance) {
 		result.scatteredLight = scatteringBase.x * directIlluminance;
 		result.scatteredLight += scatteringBase.y * global.skyUpIlluminance;
 
-		result.scatteredLight += LightningContribution(cloudPos - atmosphereViewPos) * sqr(scatteringBase.y);
+		result.scatteredLight += LightningContribution(cloudPos - atmosphereCameraPos) * sqr(scatteringBase.y);
 
 		// Aerial perspective
-		vec3 aerialT = AtmosphereTransmittanceToPoint(atmosphereViewPos, rayDir, result.frontDepth);
+		vec3 aerialT = AtmosphereTransmittanceToPoint(atmosphereCameraPos, rayDir, result.frontDepth);
 		result.scatteredLight = mix(skyRadiance * oms(result.transmittance), result.scatteredLight, aerialT);
 	}
 

@@ -13,13 +13,13 @@ float FetchNoiseSmooth(vec2 coord, float t) {
 	return sqr(1.0 - textureBicubic(noisetex, coord).z);
 }
 
-float CalculateWaterHeight(vec2 position) {
+float CalculateWaterHeight(vec2 worldXZ) {
 	#if RENDER_MODE == 1
 		float waveTime = 0.02 * WATER_WAVE_SPEED * frameTimeCounter;
 	#else
 		float waveTime = 0.0;
 	#endif
-	vec2 pos = 0.0075 * position;
+	vec2 pos = 0.0075 * worldXZ;
 
 	float waveHeight = WATER_WAVE_HEIGHT * 0.4;
 	#if !defined PASS_SHADOW
@@ -44,13 +44,13 @@ float CalculateWaterHeight(vec2 position) {
 	return waveHeight * waves;
 }
 
-float CalculateWaterHeightFull(vec2 position) {
+float CalculateWaterHeightFull(vec2 worldXZ) {
 	#if RENDER_MODE == 1
 		float waveTime = 0.02 * WATER_WAVE_SPEED * frameTimeCounter;
 	#else
 		float waveTime = 0.0;
 	#endif
-	vec2 pos = 0.0075 * position;
+	vec2 pos = 0.0075 * worldXZ;
 
 	float waveHeight = WATER_WAVE_HEIGHT * 0.4;
 	#if !defined PASS_SHADOW
@@ -77,31 +77,40 @@ float CalculateWaterHeightFull(vec2 position) {
 
 //================================================================================================//
 
-vec3 CalculateWaterNormal(vec2 position) {
+vec3 CalculateWaterTangentNormal(vec2 worldXZ) {
 	const float delta = 0.05;
 
-	float height0 = CalculateWaterHeightFull(position);
-	float height1 = CalculateWaterHeightFull(position + vec2(delta, 0.0));
-	float height2 = CalculateWaterHeightFull(position + vec2(0.0, delta));
+	float height0 = CalculateWaterHeightFull(worldXZ);
+	float height1 = CalculateWaterHeightFull(worldXZ + vec2(delta, 0.0));
+	float height2 = CalculateWaterHeightFull(worldXZ + vec2(0.0, delta));
 
 	vec2 waveNormal = vec2(height0 - height1, height0 - height2);
-	return normalize(vec3(waveNormal, delta * (1.0 + dot(fwidth(position), vec2(0.25)))));
+	return normalize(vec3(waveNormal, delta * (1.0 + dot(fwidth(worldXZ), vec2(0.25)))));
 }
 
-vec3 CalculateWaterNormal(vec3 rayPos, vec3 rayDir) {
+vec3 CalculateWaterTangentNormal(vec3 worldPos, vec3 tangentDir) {
 	const uint steps = WATER_PARALLAX_SAMPLES;
 
-	vec3 rayStep = vec3(rayDir.xy / rayDir.z, 1.0) * inversesqrt(steps);
+	vec3 rayStep = vec3(tangentDir.xy / tangentDir.z, 1.0) * inversesqrt(steps);
 
-	float height = CalculateWaterHeight(rayPos.xz);
+	float height = CalculateWaterHeight(worldPos.xz);
 	vec3 offset = vec3(0.0, 0.0, 1.0) + height * rayStep;
 
 	for (uint i = 0u; i < steps && height < offset.z; ++i) {
-		height = CalculateWaterHeight(rayPos.xz + offset.xy);
+		height = CalculateWaterHeight(worldPos.xz + offset.xy);
 		offset += (height - offset.z) * rayStep;
 	}
 
-	return CalculateWaterNormal(rayPos.xz + offset.xy);
+	return CalculateWaterTangentNormal(worldPos.xz + offset.xy);
+}
+
+vec3 CalculateWaterWorldNormal(vec3 worldPos, vec3 worldDir, mat3 tbnMatrix) {
+	#ifdef WATER_PARALLAX
+		vec3 tangentNormal = CalculateWaterTangentNormal(worldPos, worldDir * tbnMatrix);
+	#else
+		vec3 tangentNormal = CalculateWaterTangentNormal(worldPos.xz);
+	#endif
+	return tbnMatrix * tangentNormal;
 }
 
 #endif // INCLUDE_LIB_WATER_WATER_WAVE

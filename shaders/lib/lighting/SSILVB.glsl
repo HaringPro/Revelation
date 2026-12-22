@@ -172,7 +172,7 @@ uint updateSectors(vec2 horizon) {
 
 //================================================================================================//
 
-vec4 CalculateSSILVB(vec2 fragCoord, vec3 viewPos, vec3 worldNormal, float skylight) {
+vec4 CalculateSSILVB(vec2 screenUv, vec3 viewPos, vec3 worldNormal, float skylight) {
 	const int sliceCount = SSILVB_SLICE_COUNT;
 	const int sampleCount = SSILVB_SAMPLE_COUNT;
 	const float hitThickness = SSILVB_HIT_THICKNESS * 0.1;
@@ -181,19 +181,19 @@ vec4 CalculateSSILVB(vec2 fragCoord, vec3 viewPos, vec3 worldNormal, float skyli
 	const float rSampleCount = 1.0 / float(sampleCount);
 
 	#if defined LOD_MOD
-		float screenDepthSky = ViewToScreenDepth(ScreenToViewDepthLod(1.0));
+		float screenDepthSky = ConvertScreenDepth(1.0, lodProjection, gbufferProjection);
 	#else
 		const float screenDepthSky = 1.0;
 	#endif
 
 	float dither = SampleStbnVec1(ivec2(gl_GlobalInvocationID.xy), frameCounter);
 
-	vec3 viewDir = normalize(-viewPos);
-	vec3 viewNormal = mat3(gbufferModelView) * worldNormal;
+	vec3 toEyeViewDir = normalize(-viewPos);
+	vec3 viewNormal = WorldToViewDir(worldNormal);
 
-	vec3 viewDirOffset = viewDir * hitThickness;
+	vec3 viewDirOffset = toEyeViewDir * hitThickness;
 
-	vec4 Q_toV = GetQuaternion(viewDir);
+	vec4 Q_toV = GetQuaternion(toEyeViewDir);
 	vec4 Q_fromV = Q_toV * vec4(vec3(-1.0), 1.0);
 	vec3 normalVVS = Transform_Qz0(viewNormal, Q_fromV);
 
@@ -202,17 +202,17 @@ vec4 CalculateSSILVB(vec2 fragCoord, vec3 viewPos, vec3 worldNormal, float skyli
 	for (int slice = 0; slice < sliceCount; ++slice) {
 		vec2 dir = SampleStbnUnitvec2(ivec2(gl_GlobalInvocationID.xy), slice + frameCounter * sliceCount);
 		dir = SamplePartialSliceDir(normalVVS, normalize(dir * 2.0 - 1.0));
-		vec3 smplDirVS = Transform_Vz0Qz0(dir, Q_toV);
+		vec3 sampleViewDir = Transform_Vz0Qz0(dir, Q_toV);
 
-		vec3 sliceN = cross(viewDir, smplDirVS);
+		vec3 sliceN = cross(toEyeViewDir, sampleViewDir);
 		vec3 projN = viewNormal - sliceN * dot(viewNormal, sliceN);
 
 		float projNSqrLen = dot(projN, projN);
 		if (projNSqrLen < EPS) continue;
 
-		float cosN = dot(projN, viewDir) * inversesqrt(projNSqrLen);
+		float cosN = dot(projN, toEyeViewDir) * inversesqrt(projNSqrLen);
 
-		float angN = signMul(acosFast4(clampCos(cosN)), dot(viewDir, cross(sliceN, projN)));
+		float angN = signMul(acosFast4(clampCos(cosN)), dot(toEyeViewDir, cross(sliceN, projN)));
 		float angOff = angN * rPI + 0.5;
 
         float sinN = sin(angN);
@@ -227,40 +227,34 @@ vec4 CalculateSSILVB(vec2 fragCoord, vec3 viewPos, vec3 worldNormal, float skyli
 		float w0_remap_add = (t0 - w0) * w0_remap_mul;
         w0_remap_mul *= t1;
 
-		vec2 rayDir = ViewToScreenPosRaw(smplDirVS * abs(viewPos.z) + viewPos).xy - fragCoord;
-		rayDir *= minOf((step(0.0, rayDir) - fragCoord) / rayDir);
+		vec2 screenDir = ViewToScreenPos(sampleViewDir * abs(viewPos.z) + viewPos, gbufferProjection, NO_JITTER).xy - screenUv;
+		screenDir *= minOf((step(0.0, screenDir) - screenUv) / screenDir);
 
-		float rayDirNorm = inversesqrt(sdot(rayDir * scaledViewSize));
-		float stepScale = -rSampleCount * log2(saturate(rayDirNorm));
+		float screenDirNorm = inversesqrt(sdot(screenDir * scaledViewSize));
+		float stepScale = -rSampleCount * log2(saturate(screenDirNorm));
 
 		float stepLength = exp2(stepScale * dither);
 		stepScale = exp2(stepScale);
-		rayDir *= rayDirNorm;
+		screenDir *= screenDirNorm;
 
 		uint bitMask = 0u;
 
 		for (uint samp = 0u; samp < sampleCount; ++samp) {
-			vec2 sampleUV = fragCoord + rayDir * stepLength;
+			vec2 sampleUv = screenUv + screenDir * stepLength;
 			stepLength *= stepScale;
 
-			if (saturate(sampleUV) == sampleUV) {
-				ivec2 sampleTexel = uvToTexelScaled(sampleUV);
-				float sampleDepth = loadDepth0(sampleTexel);
+			if (saturate(sampleUv) == sampleUv) {
+				ivec2 sampleTexel = uvToTexelScaled(sampleUv);
+				SceneDepth sampleDepth = FetchSceneDepth(sampleTexel);
+				if (SceneToGbufferDepth(sampleDepth) > screenDepthSky - EPS) continue;
 
-			#if defined LOD_MOD
-				if (sampleDepth > 1.0 - EPS) sampleDepth = ViewToScreenDepth(ScreenToViewDepthLod(loadDepth0Lod(sampleTexel)));
-			#endif
-
-				if (sampleDepth > screenDepthSky - EPS) continue;
-
-				vec3 samplePos = ScreenToViewPos(vec3(sampleUV, sampleDepth));
-
-				vec3 sampleDirFront = samplePos - viewPos;
-				vec3 sampleDirBack = sampleDirFront + viewDirOffset * samplePos.z;
+				vec3 sampleViewPos = ScreenToViewPos(sampleUv, sampleDepth);
+				vec3 frontViewDelta = sampleViewPos - viewPos;
+				vec3 backViewDelta = frontViewDelta + viewDirOffset * sampleViewPos.z;
 
 				vec2 frontBackHorizon = vec2(
-					fastRcpSqrtNR0(sdot(sampleDirFront)) * dot(sampleDirFront, viewDir),
-					fastRcpSqrtNR0(sdot(sampleDirBack)) * dot(sampleDirBack, viewDir)
+					fastRcpSqrtNR0(sdot(frontViewDelta)) * dot(frontViewDelta, toEyeViewDir),
+					fastRcpSqrtNR0(sdot(backViewDelta)) * dot(backViewDelta, toEyeViewDir)
 				);
 
 				frontBackHorizon = acosFast4(clampCos(frontBackHorizon));

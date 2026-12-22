@@ -100,18 +100,18 @@ void main() {
 	#endif
 
 	normalOut.xy = unpackSnorm2x16(normalPack);
-	vec3 geoNormal = OctDecodeSnorm(normalOut.xy);
+	vec3 worldGeoNormal = OctDecodeSnorm(normalOut.xy);
 
 	#if defined MC_NORMAL_MAP && !GBUFFERS_PARTICLES_TRANSLUCENT
 		// Construct TBN matrix
-		vec3 tangent = UnpackSnorm3x10(tangentPack);
-		vec3 bitangent = cross(tangent, geoNormal);
-        bitangent *= 1.0 - 2.0 * float(bitfieldExtract(tangentPack, 30, 1));
-		mat3 tbnMatrix = mat3(tangent, bitangent, geoNormal);
+		vec3 worldTangent = UnpackSnorm3x10(tangentPack);
+		vec3 worldBitangent = cross(worldTangent, worldGeoNormal);
+        worldBitangent *= 1.0 - 2.0 * float(bitfieldExtract(tangentPack, 30, 1));
+		mat3 tbnMatrix = mat3(worldTangent, worldBitangent, worldGeoNormal);
 
-		vec3 normalTex = texture(normals, texCoord).rgb;
-		DecodeNormalTex(normalTex);
-		normalOut.zw = OctEncodeSnorm(tbnMatrix * normalTex);
+		vec3 tangentNormal = texture(normals, texCoord).rgb;
+		DecodeNormalTex(tangentNormal);
+		normalOut.zw = OctEncodeSnorm(tbnMatrix * tangentNormal);
 	#else
 		normalOut.zw = normalOut.xy;
 	#endif

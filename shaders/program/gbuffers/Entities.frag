@@ -43,9 +43,9 @@ uniform vec2 renderScale;
 
 #if defined MC_NORMAL_MAP
 	in mat3 tbnMatrix;
-	#define geoNormal tbnMatrix[2]
+	#define worldGeoNormal tbnMatrix[2]
 #else
-	in vec3 geoNormal;
+	in vec3 worldGeoNormal;
 #endif
 
 in vec4 vertColor;
@@ -108,12 +108,12 @@ void main() {
 		materialOut.zw = uvec2(0);
 	#endif
 
-	normalOut.xy = OctEncodeSnorm(geoNormal);
+	normalOut.xy = OctEncodeSnorm(worldGeoNormal);
 
 	#if defined MC_NORMAL_MAP
-		vec3 normalTex = textureGrad(normals, texCoord, deltaUv1, deltaUv2).rgb;
-		DecodeNormalTex(normalTex);
-		normalOut.zw = OctEncodeSnorm(tbnMatrix * normalTex);
+		vec3 tangentNormal = textureGrad(normals, texCoord, deltaUv1, deltaUv2).rgb;
+		DecodeNormalTex(tangentNormal);
+		normalOut.zw = OctEncodeSnorm(tbnMatrix * tangentNormal);
 	#else
 		normalOut.zw = normalOut.xy;
 	#endif

@@ -36,11 +36,11 @@ void main() {
 	uvec2 localPos = RemapThread16x16(gl_LocalInvocationIndex);
 	ivec2 texelPos = ivec2(localPos + gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
 
-	float depth = loadDepth0(texelPos);
-	vec2 previousCoord = ReprojectScreenPos(vec3(texelToUvScaled(texelPos), depth)).xy;
-
-	if (depth > 0.56) {
-		vec3 reprojectedHistory = texture(colortex1, saturate(previousCoord)).rgb;
+	float screenDepth = loadDepth0(texelPos);
+	if (screenDepth > HAND_DEPTH_THRESHOLD) {
+		SceneDepth depth = FetchMotionDepth(texelPos, screenDepth);
+		vec2 previousUv = ReprojectScreenPos(texelToUvScaled(texelPos), depth).xy;
+		vec3 reprojectedHistory = texture(colortex1, saturate(previousUv)).rgb;
 		imageStore(colorimg4, texelPos, vec4(reprojectedHistory, 1.0));
 	}
 }

@@ -55,13 +55,13 @@ out vec3 color; // Tonemapped output
 
 #include "/lib/universal/Random.glsl"
 
-vec3 CombineBloomAndFog(inout vec3 scene, vec2 screenCoord, float exposure) {
-	vec3 bloomData = texture(colortex4, screenCoord * 0.5).rgb;
+vec3 CombineBloomAndFog(inout vec3 scene, vec2 screenUv, float exposure) {
+	vec3 bloomData = texture(colortex4, screenUv * 0.5).rgb;
 
 	float bloomIntensity = BLOOM_INTENSITY * 0.1;
 
 	#ifdef BLOOMY_FOG
-		float fogMask = texture(colortex0, scaleScreenUv(screenCoord)).w;
+		float fogMask = texture(colortex0, scaleScreenUv(screenUv)).w;
 		bloomIntensity = max(bloomIntensity, fogMask * BLOOMY_FOG_INTENSITY);
 	#endif
 
@@ -168,7 +168,7 @@ vec3 Lottes(vec3 x) {
 void main() {
     // When super resolution is enabled, texelPos will be at the original resolution
 	ivec2 texelPos = ivec2(gl_FragCoord.xy);
-    vec2 screenCoord = texelToUv(texelPos);
+    vec2 screenUv = texelToUv(texelPos);
 
 	#if EXPOSURE_MODE == MANUAL
 		float exposure = exp2(-MANUAL_EV);
@@ -184,13 +184,13 @@ void main() {
 
 	// Keep precipitation out of the background history, even with bloom disabled.
 	#ifdef BLOOM
-		vec3 weatherLight = CombineBloomAndFog(color, screenCoord, exposure);
+		vec3 weatherLight = CombineBloomAndFog(color, screenUv, exposure);
 	#else
 		vec3 weatherLight = color;
 	#endif
 
 	if (rainStrength > 1e-2) {
-		vec2 weatherUv = scaleScreenUv(screenCoord);
+		vec2 weatherUv = scaleScreenUv(screenUv);
 		#if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
 			// Keep bilinear taps inside the rendered part of the full-size mask.
 			weatherUv = min(weatherUv, renderScale - 0.5 * originTexelSize);
@@ -232,9 +232,9 @@ void main() {
 
 	// Vignetting
 	#ifdef VIGNETTE_ENABLED
-        vec2 ndcCoord = screenCoord * 2.0 - 1.0;
-		ndcCoord.x *= mix(1.0, aspectRatio, VIGNETTE_ROUNDNESS);
-		color *= exp2(-0.5 * VIGNETTE_STRENGTH * sdot(ndcCoord));
+        vec2 ndcPos = ScreenToNdcPos(screenUv, NO_JITTER);
+		ndcPos.x *= mix(1.0, aspectRatio, VIGNETTE_ROUNDNESS);
+		color *= exp2(-0.5 * VIGNETTE_STRENGTH * sdot(ndcPos));
 	#endif
 
     // Tone mapping
@@ -269,8 +269,8 @@ void main() {
 	#ifdef DEBUG_TONE_MAPPING_PLOT
 		const float scale = 1.5;
 
-        vec2 uv = screenCoord * vec2(aspectRatio, 1.0) * scale;
-        float plot = smoothstep(0.0, scale * scaledPixelSize.y, abs(screenCoord.y - TONEMAPPING_FN(vec3(uv.x)).x));
+        vec2 uv = screenUv * vec2(aspectRatio, 1.0) * scale;
+        float plot = smoothstep(0.0, scale * scaledPixelSize.y, abs(screenUv.y - TONEMAPPING_FN(vec3(uv.x)).x));
 
 		// Show LDR range
 		color = vec3(0.25) * step(uv.x, 1.0);

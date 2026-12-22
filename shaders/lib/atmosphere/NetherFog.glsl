@@ -3,22 +3,22 @@
 
 //================================================================================================//
 
-float CalculateFogDensity(vec3 rayPos) {
-	rayPos += cameraPosition;
+float CalculateFogDensity(vec3 feetPlayerPos) {
+	vec3 worldPos = FeetPlayerToWorldPos(feetPlayerPos);
 
-	float density = exp2(abs(rayPos.y - 64.0) * -rcp(32.0));
+	float density = exp2(abs(worldPos.y - 64.0) * -rcp(32.0));
 	vec3 windOffset = vec3(0.01, 0.02, 0.01) * frameTimeCounter;
 
-	rayPos *= vec3(0.04, 0.02, 0.04);
-    rayPos.xz -= sqr(rayPos.y * 0.25);
-	rayPos -= windOffset;
+	vec3 noisePos = worldPos * vec3(0.04, 0.02, 0.04);
+    noisePos.xz -= sqr(noisePos.y * 0.25);
+	noisePos -= windOffset;
 
-    float shape = texture(noisetex, rayPos.xz * 0.1).z;
+    float shape = texture(noisetex, noisePos.xz * 0.1).z;
 
-    vec3 curlNoise = texture(curlNoise3D, rayPos * 2.0 + windOffset).xyz;
-    rayPos += curlNoise * shape;
+    vec3 curlNoise = texture(curlNoise3D, noisePos * 2.0 + windOffset).xyz;
+    noisePos += curlNoise * shape;
 
-    float erosion = texture(baseNoiseTex, rayPos - windOffset).x;
+    float erosion = texture(baseNoiseTex, noisePos - windOffset).x;
 	density *= 1.0 - shape - erosion;
 
 	return sqr(saturate(density)) + 0.005;
@@ -26,12 +26,12 @@ float CalculateFogDensity(vec3 rayPos) {
 
 //================================================================================================//
 
-mat2x3 RaymarchNetherFog(vec3 rayStart, vec3 rayEnd, float dither, uint steps) {
-	float rayLength = sdot(rayEnd - rayStart);
+mat2x3 RaymarchNetherFog(vec3 startFeetPlayerPos, vec3 endFeetPlayerPos, float dither, uint steps) {
+	float rayLength = sdot(endFeetPlayerPos - startFeetPlayerPos);
 	float norm = inversesqrt(rayLength);
 	rayLength *= norm;
 
-	vec3 rayDir = (rayEnd - rayStart) * norm;
+	vec3 worldDir = (endFeetPlayerPos - startFeetPlayerPos) * norm;
 
 	float maxDist = min(128.0, lodRenderDist);
 	rayLength = min(rayLength, maxDist);
@@ -55,9 +55,9 @@ mat2x3 RaymarchNetherFog(vec3 rayStart, vec3 rayEnd, float dither, uint steps) {
         float t = mix(t01.x, t01.y, dither);
         float dt = t01.y - t01.x;
 
-		vec3 rayPos = rayStart + rayDir * t;
+		vec3 feetPlayerPos = startFeetPlayerPos + worldDir * t;
 
-		float stepDensity = CalculateFogDensity(rayPos);
+		float stepDensity = CalculateFogDensity(feetPlayerPos);
 
 		vec3 stepExtinction = fogExtinctionCoeff * stepDensity;
 		vec3 stepTransmittance = exp(-dt * stepExtinction);

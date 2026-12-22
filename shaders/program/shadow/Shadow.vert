@@ -16,7 +16,7 @@
 //======// Output //==============================================================================//
 
 out vec2 texCoord;
-out vec3 vectorData; // Minecraft position in water, vertColor in other materials
+out vec3 vectorData; // World position in water, vertColor in other materials
 
 flat out uint materialID;
 
@@ -31,6 +31,7 @@ in vec2 mc_midTexCoord;
 
 //======// Function //============================================================================//
 
+#include "/lib/universal/Transform.glsl"
 #include "/lib/lighting/shadow/Common.glsl"
 #include "/lib/surface/Foliage.glsl"
 
@@ -50,22 +51,22 @@ void main() {
 
 	texCoord = vec2(gl_TextureMatrix[0] * gl_MultiTexCoord0);
 
-	vec3 viewPos = transMAD(gl_ModelViewMatrix, gl_Vertex.xyz);
+	vec3 shadowViewPos = transMAD(gl_ModelViewMatrix, gl_Vertex.xyz);
 
 	materialID = DecodeMaterialID(int(mc_Entity.x));
 	if (materialID == MAT_WATER) {
-		vectorData = transMAD(shadowModelViewInverse, viewPos) + cameraPosition;
+		vectorData = FeetPlayerToWorldPos(transMAD(shadowModelViewInverse, shadowViewPos));
 	} else {
 		vectorData = gl_Color.rgb;
 	}
 
 	if (materialID == MAT_LEAVES || materialID >= MATERIAL_ROOTED_BASE) {
-		vec3 worldPos = transMAD(shadowModelViewInverse, viewPos);
+		vec3 feetPlayerPos = transMAD(shadowModelViewInverse, shadowViewPos);
 		float skylight = saturate((gl_MultiTexCoord1.y - 8.0) * rcp(232.0));
-		ApplyFoliageDisplacement(worldPos, materialID, skylight, step(gl_MultiTexCoord0.y, mc_midTexCoord.y));
-		viewPos = transMAD(shadowModelView, worldPos);
+		ApplyFoliageDisplacement(feetPlayerPos, materialID, skylight, step(gl_MultiTexCoord0.y, mc_midTexCoord.y));
+		shadowViewPos = transMAD(shadowModelView, feetPlayerPos);
 	}
 
-	gl_Position.xyz = DistortShadowSpace(projMAD(gl_ProjectionMatrix, viewPos));
+	gl_Position.xyz = DistortShadowClipPos(projMAD(gl_ProjectionMatrix, shadowViewPos));
 	gl_Position.w = 1.0;
 }

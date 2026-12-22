@@ -37,21 +37,12 @@ writeonly restrict uniform image2D colorimg15;
 //======// Function //============================================================================//
 
 #include "/lib/universal/Transform.glsl"
+#include "/lib/universal/Fetch.glsl"
 #include "/lib/universal/Random.glsl"
 #include "/lib/post/DOF.glsl"
 
-float DofResolveViewDepth(ivec2 texelPos, float screenDepth) {
-	#if defined LOD_MOD
-		if (screenDepth > 1.0 - EPS) {
-			return -ScreenToViewDepthLod(loadDepth1Lod(texelPos));
-		}
-	#endif
-
-	return -ScreenToViewDepth(screenDepth);
-}
-
 float DofLoadViewDepth(ivec2 texelPos) {
-	return DofResolveViewDepth(texelPos, loadDepth1(texelPos));
+	return -ScreenDepthToViewZ(FetchOpaqueDepth(texelPos));
 }
 
 float DofLoadViewDepthUv(vec2 uv) {

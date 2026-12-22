@@ -32,6 +32,7 @@ writeonly uniform image2D skyEnvMapImg;
 
 //======// Function //============================================================================//
 
+#include "/lib/universal/Transform.glsl"
 #include "/lib/universal/Random.glsl"
 
 #include "/lib/atmosphere/Common.glsl"
@@ -51,7 +52,7 @@ void main() {
 		vec2 uv = (vec2(tid) + 0.5) / size;
 
 		vec3 worldDir = UnprojectSkyMap(uv);
-		vec3 skyRadiance = AtmosphereSkyView(atmosphereViewPos, worldDir, sunDirWorld);
+		vec3 skyRadiance = AtmosphereSkyView(atmosphereCameraPos, worldDir, sunDirWorld);
 
 		vec2 noise = SampleStbnVec2(tid, frameCounter >> 2);
 

@@ -92,7 +92,7 @@ out vec3 sceneOut;
 //======// Main //================================================================================//
 void main() {
 	ivec2 texelPos = ivec2(gl_FragCoord.xy);
-	vec2 screenCoord = gl_FragCoord.xy * scaledTexelSize;
+	vec2 screenUv = gl_FragCoord.xy * scaledTexelSize;
 
 	uvec4 materialPack = loadMaterialPack(texelPos);
 	uint materialID = materialPack.y & MATERIAL_ID_MASK;
@@ -105,17 +105,16 @@ void main() {
 
 	if (materialID == MAT_SKY) { // Sky
     #if defined DIMENSION_OVERWORLD
-		vec3 viewDir  = ScreenToViewDir(screenCoord);
-		vec3 worldDir = mat3(gbufferModelViewInverse) * viewDir;
+		vec3 worldDir = ScreenToWorldDir(screenUv);
 
-		vec3 transmittance = AtmosphereTransmittance(atmosphereViewPos, worldDir);
-		vec3 skyRadiance = AtmosphereSkyView(atmosphereViewPos, worldDir, sunDirWorld);
+		vec3 transmittance = AtmosphereTransmittance(atmosphereCameraPos, worldDir);
+		vec3 skyRadiance = AtmosphereSkyView(atmosphereCameraPos, worldDir, sunDirWorld);
 
 		sceneOut = skyRadiance;
 
 		// Clouds
 		#ifdef CLOUDS
-			vec4 cloudResult = texture(cloudReconstructTex, screenCoord);
+			vec4 cloudResult = texture(cloudReconstructTex, screenUv);
 
 			sceneOut = sceneOut * cloudResult.a + cloudResult.rgb;
 			transmittance *= cloudResult.a;
@@ -141,35 +140,23 @@ void main() {
 		}
     #endif // DIMENSION_OVERWORLD
 	} else {
-		vec3 screenPos = vec3(screenCoord, loadDepth0(texelPos));
-        #ifdef PARALLAX_SHADOW
-            screenPos.z += texelFetch(colortex12, texelPos, 0).x;
-        #endif
-
-		#if defined LOD_MOD
-			bool lodMask = screenPos.z > 1.0 - EPS;
-			if (lodMask) {
-				screenPos.z = ViewToScreenDepth(ScreenToViewDepthLod(loadDepth0Lod(texelPos)));
-			}
+		float screenDepth = loadDepth0(texelPos);
+		#ifdef PARALLAX_SHADOW
+			screenDepth += loadParallaxOffset(texelPos);
 		#endif
 
-		// Hand-depth correction
-        bool handMask = screenPos.z < 0.56;
-		if (handMask) {
-			screenPos.z = screenPos.z * rcp(MC_HAND_DEPTH) + (0.5 - 0.5 / MC_HAND_DEPTH);
-		}
+		SceneDepth depth = CorrectHandDepth(FetchSceneDepth(texelPos, screenDepth, lodDepthTex0));
+		vec3 viewPos = ScreenToViewPos(screenUv, depth);
+		float viewDistance = length(viewPos);
 
-		vec3 viewPos = ScreenToViewPos(screenPos);
-		float viewDist = length(viewPos);
-
-		vec3 worldPos = mat3(gbufferModelViewInverse) * viewPos;
-		vec3 worldDir = worldPos / viewDist;
-		worldPos += gbufferModelViewInverse[3].xyz;
+		vec3 eyePlayerPos = ViewToEyePlayerPos(viewPos);
+		vec3 worldDir = eyePlayerPos / viewDistance;
+		vec3 feetPlayerPos = EyePlayerToFeetPlayerPos(eyePlayerPos);
 
 		vec3 worldGeoNormal, worldNormal;
-		FetchNormalData(texelPos, worldGeoNormal, worldNormal);
-		vec3 viewNormal = mat3(gbufferModelView) * worldNormal;
-        vec3 viewGeoNormal = mat3(gbufferModelView) * worldGeoNormal;
+		FetchWorldNormals(texelPos, worldGeoNormal, worldNormal);
+		vec3 viewNormal = WorldToViewDir(worldNormal);
+        vec3 viewGeoNormal = WorldToViewDir(worldGeoNormal);
 
 		vec2 lightmap = Unpack2x8U(materialPack.x);
         // #if !defined DIMENSION_OVERWORLD
@@ -209,9 +196,8 @@ void main() {
 
 		// Cloud shadows
 		#ifdef CLOUD_SHADOWS
-			// float cloudShadow = CalculateCloudShadows(worldPos);
-			vec2 cloudShadowCoord = WorldToCloudShadowScreenPos(worldPos).xy + (dither - 0.5) / textureSize(cloudShadowTex, 0);
-			float cloudShadow = textureBicubic(cloudShadowTex, saturate(cloudShadowCoord)).x;
+			vec2 cloudShadowUv = FeetPlayerToCloudShadowScreenPos(feetPlayerPos).xy + (dither - 0.5) / textureSize(cloudShadowTex, 0);
+			float cloudShadow = textureBicubic(cloudShadowTex, saturate(cloudShadowUv)).x;
 		#else
 			float cloudShadow = 1.0 - wetness * 0.96;
 		#endif
@@ -220,23 +206,22 @@ void main() {
 		vec3 sunlightBase = cloudShadow * saturate(lightmap.y * 1e6 + float(isEyeInWater)) * global.directIlluminance;
 
 		float distanceFade = linearstep(shadowDistance - 8.0, shadowDistance, length(viewPos.xz));
-		#if defined LOD_MOD
-			distanceFade = saturate(distanceFade + float(lodMask));
-		#endif
+		if (depth.isLod) distanceFade = 1.0;
 
 		// Shadows and SSS
 		if (NdotL + sssAmount > EPS) {
 			vec3 shadow = vec3(saturate(NdotL * FLT_MAX));
 			float surfaceDepth = 0.0;
 
-			float normalOffsetBase = (viewDist * 2e-3 + 2e-2) * (2.0 - NdotL);
+			float normalOffsetBase = (viewDistance * 2e-3 + 2e-2) * (2.0 - NdotL);
 
 			// PCSS
 			if (lessThanFLT1(distanceFade)) {
-				shadow *= mix(CalculatePCSS(worldPos, worldGeoNormal * normalOffsetBase, dither, surfaceDepth), vec3(1.0), distanceFade);
+				shadow *= mix(CalculatePCSS(feetPlayerPos, worldGeoNormal * normalOffsetBase, dither, surfaceDepth), vec3(1.0), distanceFade);
 			}
 
 			#ifdef SCREEN_SPACE_SHADOWS
+				vec3 screenPos = vec3(screenUv, SceneToGbufferDepth(depth));
 				float contactShadow = ScreenSpaceShadow(screenPos, viewPos + viewGeoNormal * normalOffsetBase, dither, sssAmount);
 			#else
 				const float contactShadow = 1.0;
@@ -270,9 +255,9 @@ void main() {
 		#if AO_ENABLED > 0 && !defined SSILVB_ENABLED
 			vec3 ao = vec3(1.0);
 			#if AO_ENABLED == 1
-				ao.x = CalculateSSAO(screenCoord, viewPos, viewNormal, SampleStbnUnitvec2(texelPos, frameCounter));
+				ao.x = CalculateSSAO(screenUv, viewPos, viewNormal, SampleStbnUnitvec2(texelPos, frameCounter));
 			#else
-				ao.x = CalculateGTAO(screenCoord, viewPos, viewNormal, SampleStbnVec2(texelPos, frameCounter));
+				ao.x = CalculateGTAO(screenUv, viewPos, viewNormal, SampleStbnVec2(texelPos, frameCounter));
 			#endif
 
 			#ifdef AO_MULTI_BOUNCE
@@ -291,9 +276,10 @@ void main() {
 				vec3 skylight = ConvolvedReconstructSH3(global.skySH, worldNormal);
 				diffuseRadiance += skylight * cube(lightmap.y) * ao;
 
-				// Fake bounced light
-				float bounce = CalculateFakeBouncedLight(worldNormal);
-				diffuseRadiance += bounce * pow5(lightmap.y) * sunlightBase * ao;
+				#if defined DIMENSION_OVERWORLD
+					float bounce = CalculateFakeBouncedLight(worldNormal);
+					diffuseRadiance += bounce * pow5(lightmap.y) * sunlightBase * ao;
+				#endif
 			}
 
             // Blocklight
@@ -314,7 +300,7 @@ void main() {
 		// Handheld light
 		#ifdef HANDHELD_LIGHTING
             HandheldLighting(
-                texelPos, viewPos, viewGeoNormal, viewNormal, viewPos / -viewDist,
+                texelPos, viewPos, viewGeoNormal, viewNormal, viewPos / -viewDistance,
                 albedo, material.roughness, material.reflectance, dither,
                 HANDHELD_DIFFUSE | HANDHELD_SPECULAR, diffuseRadiance, specularRadiance
             );
@@ -323,7 +309,7 @@ void main() {
 		// Indirect diffuse lighting
 		#ifdef SSILVB_ENABLED
 			#ifdef SVGF_ENABLED
-				vec3 radiance = UpscaleDiffuseIndirect(screenCoord, worldNormal, viewPos.z);
+				vec3 radiance = UpscaleDiffuseIndirect(screenUv, worldNormal, viewPos.z);
 			#else
 				vec3 radiance = texelFetch(colortex3, texelPos >> 1, 0).rgb;
 			#endif

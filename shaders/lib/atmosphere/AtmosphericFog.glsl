@@ -13,24 +13,23 @@ uniform float biomeGreenVapor;
 // x: Rayleigh y: Mie
 const vec2 falloffScale = -1.0 / vec2(32.0, 12.0);
 
-vec2 CalculateFogDensity(vec3 rayPos, float uniformFog) {
-	rayPos += cameraPosition;
+vec2 CalculateFogDensity(vec3 feetPlayerPos, float uniformFog) {
+	vec3 worldPos = FeetPlayerToWorldPos(feetPlayerPos);
 
-	// float rayLength = length(rayPos + vec3(0.0, planetRadius, 0.0));
-	vec2 density = saturate(exp2(abs(rayPos.y - VF_HEIGHT) * falloffScale));
+	vec2 density = saturate(exp2(abs(worldPos.y - VF_HEIGHT) * falloffScale));
 
 #if VF_NOISE_QUALITY == LOW
-	vec2 noisePos = rayPos.xz - weatherWindDir * worldTimeCounter;
+	vec2 noisePos = worldPos.xz - weatherWindDir * worldTimeCounter;
 	float noise = texture(noisetex, noisePos * 0.001).z;
 #elif VF_NOISE_QUALITY == MEDIUM
 	vec3 windOffset = vec3(weatherWindDir * 0.05, 0.03).xzy * worldTimeCounter;
-	vec3 noisePos = rayPos * 0.03 - windOffset;
+	vec3 noisePos = worldPos * 0.03 - windOffset;
 	float noise = Pseudo3DNoise(noisePos) * 2.5;
 	noise -= Pseudo3DNoise(noisePos * 4.0 - windOffset);
 #endif
 
 	density.y *= sqr(noise) * (0.5 + biomeSandstorm * 2.0 + biomeSnowstorm);
-	density += uniformFog * linearstep(512.0, 384.0, rayPos.y);
+	density += uniformFog * linearstep(512.0, 384.0, worldPos.y);
 
 	return density;
 }
@@ -41,12 +40,12 @@ vec2 CalculateFogDensity(vec3 rayPos, float uniformFog) {
 	#undef VF_CLOUD_SHADOWS
 #endif
 
-mat2x3 RaymarchAtmosphericFog(vec3 rayStart, vec3 rayEnd, float dither, uint steps) {
-	float rayLength = sdot(rayEnd - rayStart);
+mat2x3 RaymarchAtmosphericFog(vec3 startFeetPlayerPos, vec3 endFeetPlayerPos, float dither, uint steps) {
+	float rayLength = sdot(endFeetPlayerPos - startFeetPlayerPos);
 	float norm = inversesqrt(rayLength);
 	rayLength *= norm;
 
-	vec3 rayDir = (rayEnd - rayStart) * norm;
+	vec3 worldDir = (endFeetPlayerPos - startFeetPlayerPos) * norm;
 
 	float maxDist = lodRenderDist;
 	rayLength = min(rayLength, maxDist);
@@ -54,10 +53,12 @@ mat2x3 RaymarchAtmosphericFog(vec3 rayStart, vec3 rayEnd, float dither, uint ste
     float stepCount = float(steps);
     float stepInverse = 1.0 / stepCount;
 
-	vec3 shadowStart = projMAD(shadowProjection, transMAD(shadowModelView, rayStart));
-	vec3 shadowDir = mat3(shadowModelView) * rayDir * diagonal3(shadowProjection);
+	#if defined PASS_VOLUMETRIC_FOG
+		vec3 shadowClipStart = FeetPlayerToShadowClipPos(startFeetPlayerPos);
+		vec3 shadowClipDir = WorldToShadowClipDir(worldDir);
+	#endif
 
-	float LdotV = dot(shadowDirWorld, rayDir);
+	float LdotV = dot(shadowDirWorld, worldDir);
 
     // Do not use the HG-D phase as it amplifies flaws when visibility is missing
 	vec2 phase = vec2(AirPhase(LdotV), DualLobePhase(LdotV, 0.7, -0.3, 0.25));
@@ -104,15 +105,15 @@ mat2x3 RaymarchAtmosphericFog(vec3 rayStart, vec3 rayEnd, float dither, uint ste
         float t = mix(t01.x, t01.y, dither);
         float dt = t01.y - t01.x;
 
-		vec3 rayPos = rayStart + rayDir * t;
-		vec3 shadowPos = shadowStart + shadowDir * t;
+		vec3 feetPlayerPos = startFeetPlayerPos + worldDir * t;
 
-		vec2 stepDensity = CalculateFogDensity(rayPos, uniformFog);
+		vec2 stepDensity = CalculateFogDensity(feetPlayerPos, uniformFog);
 
 		if (dot(stepDensity, vec2(1.0)) < EPS) continue; // Faster than maxOf()
 
 	#if defined PASS_VOLUMETRIC_FOG
-		vec3 shadowScreenPos = DistortShadowSpace(shadowPos) * 0.5 + 0.5;
+		vec3 shadowClipPos = shadowClipStart + shadowClipDir * t;
+		vec3 shadowScreenPos = ShadowClipToScreenPos(shadowClipPos);
 		#ifdef COLORED_VOLUMETRIC_FOG
 			vec3 sampleShadow = vec3(1.0);
 			if (saturate(shadowScreenPos) == shadowScreenPos) {
@@ -136,10 +137,10 @@ mat2x3 RaymarchAtmosphericFog(vec3 rayStart, vec3 rayEnd, float dither, uint ste
 	#endif
 
 		#ifdef VF_CLOUD_SHADOWS
-			vec2 cloudShadowCoord = WorldToCloudShadowScreenPos(rayPos).xy;
+			vec2 cloudShadowUv = FeetPlayerToCloudShadowScreenPos(feetPlayerPos).xy;
 
-			if (saturate(cloudShadowCoord) == cloudShadowCoord) {
-				float cloudShadow = texture(cloudShadowTex, cloudShadowCoord).x;
+			if (saturate(cloudShadowUv) == cloudShadowUv) {
+				float cloudShadow = texture(cloudShadowTex, cloudShadowUv).x;
 				sampleShadow *= cloudShadow;
 			}
 		#endif
@@ -148,12 +149,12 @@ mat2x3 RaymarchAtmosphericFog(vec3 rayStart, vec3 rayEnd, float dither, uint ste
 		vec2 opticalDepthSun = vec2(0.0);
 
 		float stepSize = 4.0;
-		vec3 lightPos = rayPos;
+		vec3 lightFeetPlayerPos = feetPlayerPos;
 		for (uint j = 0u; j < 3u; ++j) {
 			stepSize *= 1.5;
-			lightPos += shadowDirWorld * stepSize;
+			lightFeetPlayerPos += shadowDirWorld * stepSize;
 
-			vec2 density = CalculateFogDensity(lightPos, uniformFog);
+			vec2 density = CalculateFogDensity(lightFeetPlayerPos, uniformFog);
 			opticalDepthSun += density * stepSize;
 		}
         vec3 transmittanceToSun = exp(-fogExtinctionCoeff * opticalDepthSun) * sampleShadow;

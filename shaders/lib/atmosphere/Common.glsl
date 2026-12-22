@@ -79,7 +79,7 @@ const mat2x3 atmosphereScatteringCoeff = mat2x3(
 );
 
 float atmosphereViewHeight = planetRadius + VIEWER_BASE_ALTITUDE + eyeAltitude;
-vec3 atmosphereViewPos = vec3(0.0, atmosphereViewHeight, 0.0);
+vec3 atmosphereCameraPos = vec3(0.0, atmosphereViewHeight, 0.0);
 
 // Celestial bodies
 const float sunRadius   = 6.9634e8 * SUN_RADIUS_MULT;
@@ -314,9 +314,9 @@ vec3 AtmosphereMultiScattering(float r, float mu) {
 	return texture(msLutTex, uv).rgb;
 }
 
-vec3 AtmosphereSkyView(vec3 viewPos, vec3 rayDir, vec3 sunDir) {
-	float height = length(viewPos);
-	vec3 up = viewPos / height;
+vec3 AtmosphereSkyView(vec3 atmospherePos, vec3 rayDir, vec3 sunDir) {
+	float height = length(atmospherePos);
+	vec3 up = atmospherePos / height;
 
 	float viewZenithCos = dot(rayDir, up);
 	vec3 sideVector = normalize(cross(up, rayDir));

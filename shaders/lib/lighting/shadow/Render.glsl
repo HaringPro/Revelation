@@ -8,23 +8,6 @@
 
 #include "Common.glsl"
 
-vec3 WorldToShadowScreenSpace(vec3 worldPos) {
-	vec3 shadowClipPos = transMAD(shadowModelView, worldPos);
-	shadowClipPos = projMAD(shadowProjection, shadowClipPos);
-
-	return DistortShadowSpace(shadowClipPos) * 0.5 + 0.5;
-}
-
-vec3 WorldToShadowScreenSpace(vec3 worldPos, out float distortionFactor) {
-	vec3 shadowClipPos = transMAD(shadowModelView, worldPos);
-	shadowClipPos = projMAD(shadowProjection, shadowClipPos);
-
-	distortionFactor = CalcDistortionFactor(shadowClipPos.xy);
-	return DistortShadowSpace(shadowClipPos, distortionFactor) * 0.5 + 0.5;
-}
-
-//================================================================================================//
-
 uniform sampler2DShadow shadowtex1;
 uniform sampler2D shadowtex0;
 uniform sampler2D shadowcolor0;
@@ -39,9 +22,9 @@ float BlockerSearch(vec3 shadowScreenPos, float dither, float searchScale) {
 
 	for (uint i = 0u; i < PCSS_SEARCH_SAMPLES; ++i) {
 		vec2 offset = sampleVogelDisk(i, PCSS_SEARCH_SAMPLES, dither);
-		vec2 sampleCoord = fma(offset, searchRadius, shadowScreenPos.xy);
+		vec2 sampleUv = fma(offset, searchRadius, shadowScreenPos.xy);
 
-		float sampleDepth = texelFetch(shadowtex0, ivec2(sampleCoord * realShadowMapRes), 0).x;
+		float sampleDepth = texelFetch(shadowtex0, ivec2(sampleUv * realShadowMapRes), 0).x;
 		blockerDepth += saturate(shadowScreenPos.z - sampleDepth);
 	}
 
@@ -49,7 +32,7 @@ float BlockerSearch(vec3 shadowScreenPos, float dither, float searchScale) {
 	return blockerDepth * shadowProjectionInverse[2].z;
 }
 
-vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 worldPos, float dither, float blockerDepth, float distortionFactor) {
+vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 feetPlayerPos, float dither, float blockerDepth, float distortionFactor) {
 	blockerDepth *= mix(sunAngularRadius, moonAngularRadius, step(0.5, sunAngle));
 
 	const float minRadius = 0.015;
@@ -65,14 +48,14 @@ vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 worldPos, float dither, f
 
 	for (uint i = 0u; i < PCSS_FILTER_SAMPLES; ++i) {
 		vec2 offset = sampleVogelDisk(i, PCSS_FILTER_SAMPLES, dither);
-		vec2 sampleCoord = fma(offset, penumbraRadius, shadowScreenPos.xy);
+		vec2 sampleUv = fma(offset, penumbraRadius, shadowScreenPos.xy);
 
-		float sampleDepth1 = texture(shadowtex1, vec3(sampleCoord, shadowScreenPos.z)).x;
+		float sampleDepth1 = texture(shadowtex1, vec3(sampleUv, shadowScreenPos.z)).x;
 		shadow += sampleDepth1;
 
 	#ifdef COLORED_SHADOWS
 		if (floatBitsToUint(sampleDepth1) > 0u) {
-			ivec2 sampleTexel = ivec2(sampleCoord * realShadowMapRes);
+			ivec2 sampleTexel = ivec2(sampleUv * realShadowMapRes);
 			float sampleDepth0 = texelFetch(shadowtex0, sampleTexel, 0).x;
 
             if (shadowScreenPos.z > sampleDepth0) {
@@ -107,7 +90,7 @@ vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 worldPos, float dither, f
 			waterData.xyz *= rWaterSamples;
 
 			waterDepth *= rWaterSamples * shadowProjectionInverse[2].z * 10.0;
-			vec3 caustics = CalculateWaterCaustics(worldPos, waterDepth, waterData.xyz);
+			vec3 caustics = CalculateWaterCaustics(feetPlayerPos, waterDepth, waterData.xyz);
 			color = mix(color, caustics, waterData.w * rSteps);
 		}
 	#endif
@@ -117,18 +100,18 @@ vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 worldPos, float dither, f
 	return shadow * color;
 }
 
-vec3 CalculatePCSS(vec3 worldPos, vec3 normalOffset, float dither, out float blockerDepth) {
+vec3 CalculatePCSS(vec3 feetPlayerPos, vec3 normalOffset, float dither, out float blockerDepth) {
 	blockerDepth = 0.0;
 
 	float distortionFactor;
-	vec3 shadowScreenPos = WorldToShadowScreenSpace(worldPos + normalOffset, distortionFactor);
+	vec3 shadowScreenPos = FeetPlayerToShadowScreenPos(feetPlayerPos + normalOffset, distortionFactor);
 	shadowScreenPos.z -= 3e-8 * (1.0 + dither) * shadowProjectionInverse[1].y * distortionFactor;
 
 	vec3 result = vec3(1.0);
 	if (saturate(shadowScreenPos) == shadowScreenPos) {
 		blockerDepth = BlockerSearch(shadowScreenPos, dither * TAU, 0.15 * distortionFactor);
 
-		result = PercentageCloserFilter(shadowScreenPos, worldPos, dither * TAU, blockerDepth, distortionFactor);
+		result = PercentageCloserFilter(shadowScreenPos, feetPlayerPos, dither * TAU, blockerDepth, distortionFactor);
 	}
 
 	return result;
@@ -136,24 +119,24 @@ vec3 CalculatePCSS(vec3 worldPos, vec3 normalOffset, float dither, out float blo
 
 //================================================================================================//
 
-float ScreenSpaceShadow(vec3 rayPos, vec3 viewPos, float dither, float sssAmount) {
-	vec3 rayDir = ViewToScreenPos(shadowDirView * abs(viewPos.z) + viewPos) - rayPos;
-	rayDir *= minOf((step(0.0, rayDir) - rayPos) / rayDir);
-	rayDir *= inversesqrt(sdot(rayDir.xy));
+float ScreenSpaceShadow(vec3 screenPos, vec3 viewPos, float dither, float sssAmount) {
+	vec3 screenDir = ViewToScreenPos(shadowDirView * abs(viewPos.z) + viewPos) - screenPos;
+	screenDir *= minOf((step(0.0, screenDir) - screenPos) / screenDir);
+	screenDir *= inversesqrt(sdot(screenDir.xy));
 
-	vec3 rayStep = rayDir * (0.05 / float(SCREEN_SPACE_SHADOWS_SAMPLES));
-	rayPos += dither * rayStep + rayDir * maxOf(scaledTexelSize);
+	vec3 screenStep = screenDir * (0.05 / float(SCREEN_SPACE_SHADOWS_SAMPLES));
+	screenPos += dither * screenStep + screenDir * maxOf(scaledTexelSize);
 
-	float viewDistInv = inversesqrt(sdot(viewPos));
-	float diffTolerance = 5e-4 * viewDistInv;
-	float absorption = exp2(-0.125 / (viewDistInv * sssAmount));
+	float invViewDistance = inversesqrt(sdot(viewPos));
+	float diffTolerance = 5e-4 * invViewDistance;
+	float absorption = exp2(-0.125 / (invViewDistance * sssAmount));
 
 	float result = 1.0;
 
-	for (uint i = 0u; i < SCREEN_SPACE_SHADOWS_SAMPLES; ++i, rayPos += rayStep) {
-		if (saturate(rayPos.xy) != rayPos.xy || result < 1e-2) break;
+	for (uint i = 0u; i < SCREEN_SPACE_SHADOWS_SAMPLES; ++i, screenPos += screenStep) {
+		if (saturate(screenPos.xy) != screenPos.xy || result < 1e-2) break;
 
-		ivec2 sampleTexel = uvToTexelScaled(rayPos.xy);
+		ivec2 sampleTexel = uvToTexelScaled(screenPos.xy);
 		float sampleDepth = loadDepth0(sampleTexel);
 
         #if defined PARALLAX && defined PARALLAX_SHADOW
@@ -161,20 +144,15 @@ float ScreenSpaceShadow(vec3 rayPos, vec3 viewPos, float dither, float sssAmount
             sampleDepth += sampleParallaxOffset;
         #endif
 
-		bool hit = abs(sampleDepth - rayPos.z + diffTolerance) < diffTolerance;
-
-		#if defined LOD_MOD
-			if (sampleDepth > 1.0 - EPS) {
-				sampleDepth = loadDepth0Lod(sampleTexel);
-				sampleDepth = ViewToScreenDepth(ScreenToViewDepthLod(sampleDepth));
-                #if defined PARALLAX && defined PARALLAX_SHADOW
-                    sampleDepth += sampleParallaxOffset;
-                #endif
-				hit = abs(sampleDepth - rayPos.z + diffTolerance) < diffTolerance;
-			} else
+		SceneDepth sceneDepth = FetchSceneDepth(sampleTexel, sampleDepth, lodDepthTex0);
+		sampleDepth = SceneToGbufferDepth(sceneDepth);
+		#if defined PARALLAX && defined PARALLAX_SHADOW
+			if (sceneDepth.isLod) sampleDepth += sampleParallaxOffset;
 		#endif
-		if (hit) {
-			vec2 samplePos = rayPos.xy * scaledViewSize + 0.5;
+
+		bool hit = abs(sampleDepth - screenPos.z + diffTolerance) < diffTolerance;
+		if (!sceneDepth.isLod && hit) {
+			vec2 samplePos = screenPos.xy * scaledViewSize + 0.5;
 			vec2 samplePosFloor = floor(samplePos);
 			vec2 samplePosFract = samplePos - samplePosFloor;
 
@@ -185,7 +163,7 @@ float ScreenSpaceShadow(vec3 rayPos, vec3 viewPos, float dither, float sssAmount
                 sampleDepth += sampleParallaxOffset;
             #endif
 
-			hit = abs(sampleDepth - rayPos.z + diffTolerance) < diffTolerance;
+			hit = abs(sampleDepth - screenPos.z + diffTolerance) < diffTolerance;
 		}
 
 		result *= saturate(absorption + float(!hit));

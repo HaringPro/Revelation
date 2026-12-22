@@ -200,14 +200,6 @@ float quarticLength(vec2 v) {
 
 //================================================================================================//
 
-vec4 project(mat4 m, vec3 v) {
-	return diagonal4(m) * v.xyzz + m[3];
-}
-
-vec3 projectAndDivide(mat4 m, vec3 v) {
-	return projMAD(m, v) * rcp(m[2].w * v.z + m[3].w);
-}
-
 // https://en.wikipedia.org/wiki/Rodrigues%27_rotation_formula
 vec3 rotate(vec3 v, vec3 a, vec3 b) {
 	float cosTheta = dot(a, b);

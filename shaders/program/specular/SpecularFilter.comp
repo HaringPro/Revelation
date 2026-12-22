@@ -57,14 +57,14 @@ void SpecularFilter(inout vec4 specularData, ivec2 texelPos, float roughness, ve
 	float NdotV = abs(dot(worldNormal, worldDir));
 
 	// Calculate kernel basis
-	vec3 reflectedDir = GetSpecularDominantDir(worldNormal, worldDir, roughness);
-	vec2 tangent = normalize(cross(worldNormal, reflectedDir).xy) * offsetScale;
+	vec3 reflectedWorldDir = GetSpecularDominantDir(worldNormal, worldDir, roughness);
+	vec2 tangent = normalize(cross(worldNormal, reflectedWorldDir).xy) * offsetScale;
 	vec2 bitangent = vec2(tangent.y, -tangent.x);
 
 	float skewFactor = mix(0.5 + 0.5 * roughness, 1.0, NdotV);
 	bitangent *= 1.0 / skewFactor;
 
-	float linearDepth = ScreenToViewDepth(loadDepth0(texelPos));
+	float viewZ = ScreenDepthToViewZ(loadDepth0(texelPos));
 
 	ivec2 texelEnd = ivec2(scaledViewSize) - 2;
 
@@ -84,13 +84,13 @@ void SpecularFilter(inout vec4 specularData, ivec2 texelPos, float roughness, ve
 		if (clamp(sampleTexel, ivec2(1), texelEnd) == sampleTexel) {
 			vec4 sampleData = texelFetch(colortex0, sampleTexel, 0);
 
-			float sampleLinearDepth = ScreenToViewDepth(loadDepth0(sampleTexel));
+			float sampleViewZ = ScreenDepthToViewZ(loadDepth0(sampleTexel));
 			vec3 sampleWorldNormal = FetchSurfaceNormal(sampleTexel);
-			// vec3 sampleReflectedDir = reflect(-worldDir, sampleWorldNormal);
+			// vec3 sampleReflectedWorldDir = reflect(-worldDir, sampleWorldNormal);
 			float sampleRoughness = sqr(1.0 - Unpack2x8UX(loadMaterialPack(sampleTexel).z));
 
 			float weight = LobeWeightFast(worldNormal, sampleWorldNormal, roughness, sampleRoughness);
-			weight *= exp2(-4.0 * NdotV * abs(linearDepth - sampleLinearDepth));
+			weight *= exp2(-4.0 * NdotV * abs(viewZ - sampleViewZ));
 			// weight = saturate(weight);
 
 			specularData += sampleData * weight;
@@ -108,10 +108,8 @@ void main() {
 
 	Material material = GetMaterialData(Unpack2x8U(loadMaterialPack(texelPos).z));
 	if (material.specularMask && !material.mirrorMask) {
-		vec2 screenCoord = texelToUvScaled(texelPos);
-		vec3 viewDir = ScreenToViewDir(screenCoord);
-
-		vec3 worldDir = mat3(gbufferModelViewInverse) * viewDir;
+		vec2 screenUv = texelToUvScaled(texelPos);
+		vec3 worldDir = ScreenToWorldDir(screenUv);
 		vec3 worldNormal = FetchSurfaceNormal(texelPos);
 
 		vec4 specularData = texelFetch(colortex0, texelPos, 0);

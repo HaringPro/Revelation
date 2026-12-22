@@ -31,10 +31,10 @@ bool RainRipplesActive() {
 }
 
 // Keep the fractional offset separate from large world coordinates, even at half-step scales.
-vec3 RippleCoordinates(vec3 playerPos, out float mirror) {
+vec3 RippleCoordinates(vec3 feetPlayerPos, out float mirror) {
 	const int halfCellsPerBlock = int(round(2.0 * RIPPLE_SCALE / rippleCellMeters));
 	ivec2 halfCells = cameraPositionInt.xz * halfCellsPerBlock;
-	vec2 local = (playerPos.xz + cameraPositionFract.xz) * (0.5 * halfCellsPerBlock) + vec2(halfCells & 1) * 0.5;
+	vec2 local = (feetPlayerPos.xz + cameraPositionFract.xz) * (0.5 * halfCellsPerBlock) + vec2(halfCells & 1) * 0.5;
 	ivec2 cell = (halfCells >> 1) + ivec2(floor(local));
 	local = fract(local);
 
@@ -60,19 +60,19 @@ vec2 SampleRipple(sampler3D lut, vec3 p, ivec3 size) {
 	return textureLod(lut, uvw, 0.0).xy;
 }
 
-vec2 RippleSlope(vec3 playerPos, vec3 geoNormal) {
+vec2 RippleSlope(vec3 feetPlayerPos, vec3 worldGeoNormal) {
 	// At grazing angles a pixel spans more of the surface. Use the plane
 	// distance only for level of detail, without dimming a resolved ripple.
 	const float wavelength = TAU / (rippleWaveNumber * RIPPLE_SCALE);
-	vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
-	float viewDepth = abs(dot(gbufferModelViewInverse[2].xyz, ray));
-	float planeHeight = abs(dot(geoNormal, ray));
+	vec3 eyePlayerPos = FeetPlayerToEyePlayerPos(feetPlayerPos);
+	float viewDepth = abs(dot(gbufferModelViewInverse[2].xyz, eyePlayerPos));
+	float planeHeight = abs(dot(worldGeoNormal, eyePlayerPos));
 	float pixelSpan = 2.0 * scaledTexelSize.y * abs(gbufferProjectionInverse[1].y) * sqr(viewDepth);
 	float wavePixels = wavelength * min(planeHeight, viewDepth) / maxEps(pixelSpan);
 	if (wavePixels <= 0.5) return vec2(0.0);
 
 	float mirror;
-	vec3 p = RippleCoordinates(playerPos, mirror);
+	vec3 p = RippleCoordinates(feetPlayerPos, mirror);
 	float detail = smoothstep(2.0, 4.0, wavePixels);
 
 	// Compensate for interpolation and undo the extra encoding gain on coarse slopes.

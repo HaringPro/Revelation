@@ -1,142 +1,142 @@
 #if !defined INCLUDE_LIB_UNIVERSAL_TRANSFORM
 #define INCLUDE_LIB_UNIVERSAL_TRANSFORM
 
-vec3 ScreenToViewPosRaw(vec3 screenPos) {
-	vec3 ndcPos = screenPos * 2.0 - 1.0;
-	return projectAndDivide(gbufferProjectionInverse, ndcPos);
-}
-
+// Screen positions are vec3(screenUv, screenDepth). The short forms use the
+// current gbuffer. For mixed depth use ScreenToViewPos(screenUv, FetchSceneDepth(texel)).
+// Projection.glsl also accepts explicit matrices and NDC jitter offsets.
 vec3 ScreenToViewPos(vec3 screenPos) {
-	vec3 ndcPos = screenPos * 2.0 - 1.0;
-	#ifdef SHOULD_APPLY_JITTER
-		ndcPos.xy -= taaJitter;
-	#endif
-	return projectAndDivide(gbufferProjectionInverse, ndcPos);
+	return ScreenToViewPos(screenPos, gbufferProjectionInverse, CURRENT_JITTER);
 }
 
-vec3 ScreenToViewPosRaw(vec2 screenPos, float viewDepth) {
-	vec2 ndcPos = screenPos * 2.0 - 1.0;
-	return vec3(diagonal2(gbufferProjectionInverse) * ndcPos * -viewDepth, viewDepth);
-}
-
-vec3 ScreenToViewPos(vec2 screenPos, float viewDepth) {
-	vec2 ndcPos = screenPos * 2.0 - 1.0;
-	#ifdef SHOULD_APPLY_JITTER
-		ndcPos -= taaJitter;
-	#endif
-	return vec3(diagonal2(gbufferProjectionInverse) * ndcPos * -viewDepth, viewDepth);
-}
-
-vec3 ScreenToViewPos(vec2 screenPos) {
-	vec3 ndcPos = vec3(screenPos, loadDepth0(uvToTexelScaled(screenPos))) * 2.0 - 1.0;
-	#ifdef SHOULD_APPLY_JITTER
-		ndcPos.xy -= taaJitter;
-	#endif
-	return projectAndDivide(gbufferProjectionInverse, ndcPos);
-}
-
-vec3 ViewToScreenPosRaw(vec3 viewPos) {
-	vec3 ndcPos = projMAD(gbufferProjection, viewPos) * rcp(-viewPos.z);
-
-	return ndcPos * 0.5 + 0.5;
+vec3 ScreenToViewPos(vec2 screenUv, float viewZ) {
+	return ScreenToViewPos(screenUv, viewZ, gbufferProjectionInverse, CURRENT_JITTER);
 }
 
 vec3 ViewToScreenPos(vec3 viewPos) {
-	vec3 ndcPos = projMAD(gbufferProjection, viewPos) * rcp(-viewPos.z);
-	#ifdef SHOULD_APPLY_JITTER
-		ndcPos.xy += taaJitter;
-	#endif
-	return ndcPos * 0.5 + 0.5;
+	return ViewToScreenPos(viewPos, gbufferProjection, CURRENT_JITTER);
 }
 
-vec3 ScreenToViewDirRaw(vec2 screenPos) {
-	vec2 ndcPos = screenPos * 2.0 - 1.0;
-	return normalize(vec3(diagonal2(gbufferProjectionInverse) * ndcPos, gbufferProjectionInverse[3].z));
+vec3 ScreenToViewDir(vec2 screenUv) {
+	return ScreenToViewDir(screenUv, gbufferProjectionInverse, CURRENT_JITTER);
 }
 
-vec3 ScreenToViewDir(vec2 screenPos) {
-	vec2 ndcPos = screenPos * 2.0 - 1.0;
-	#ifdef SHOULD_APPLY_JITTER
-		ndcPos -= taaJitter;
-	#endif
-	return normalize(vec3(diagonal2(gbufferProjectionInverse) * ndcPos, gbufferProjectionInverse[3].z));
+float ScreenDepthToViewZ(float screenDepth) {
+	return ScreenDepthToViewZ(screenDepth, gbufferProjection);
+}
+
+float ViewZToScreenDepth(float viewZ) {
+	return ViewZToScreenDepth(viewZ, gbufferProjection);
+}
+
+vec3 ScreenToViewPos(vec2 screenUv, SceneDepth depth, vec2 jitter) {
+	mat4 projectionInverse = depth.isLod ? lodProjectionInv : gbufferProjectionInverse;
+	return ScreenToViewPos(vec3(screenUv, depth.screenDepth), projectionInverse, jitter);
+}
+
+vec3 ScreenToViewPos(vec2 screenUv, SceneDepth depth) {
+	return ScreenToViewPos(screenUv, depth, CURRENT_JITTER);
+}
+
+float ScreenDepthToViewZ(SceneDepth depth) {
+	return ScreenDepthToViewZ(depth.screenDepth, depth.isLod ? lodProjection : gbufferProjection);
+}
+
+// Only convert for screen-space comparisons. Far geometry can lie beyond 1.0.
+float SceneToGbufferDepth(SceneDepth depth) {
+	return depth.isLod ? ConvertScreenDepth(depth.screenDepth, lodProjection, gbufferProjection) : depth.screenDepth;
+}
+
+// Iris coordinate spaces: https://shaders.properties/current/how-to/coordinate_spaces/
+// Player positions share world axes. Directions and eye-relative offsets use
+// rotation only. The eye offset converts between eye and feet player origins.
+vec3 ViewToWorldDir(vec3 viewDir) {
+	return mat3(gbufferModelViewInverse) * viewDir;
+}
+
+vec3 WorldToViewDir(vec3 worldDir) {
+	return mat3(gbufferModelView) * worldDir;
+}
+
+vec3 ScreenToWorldDir(vec2 screenUv, mat4 projectionInverse, vec2 jitter) {
+	return ViewToWorldDir(ScreenToViewDir(screenUv, projectionInverse, jitter));
+}
+
+vec3 ScreenToWorldDir(vec2 screenUv) {
+	return ScreenToWorldDir(screenUv, gbufferProjectionInverse, CURRENT_JITTER);
+}
+
+vec3 ViewToEyePlayerPos(vec3 viewPos) {
+	return ViewToWorldDir(viewPos);
+}
+
+vec3 EyePlayerToViewPos(vec3 eyePlayerPos) {
+	return WorldToViewDir(eyePlayerPos);
+}
+
+vec3 EyePlayerToFeetPlayerPos(vec3 eyePlayerPos) {
+	return eyePlayerPos + gbufferModelViewInverse[3].xyz;
+}
+
+vec3 FeetPlayerToEyePlayerPos(vec3 feetPlayerPos) {
+	return feetPlayerPos - gbufferModelViewInverse[3].xyz;
+}
+
+vec3 ViewToFeetPlayerPos(vec3 viewPos) {
+	return EyePlayerToFeetPlayerPos(ViewToEyePlayerPos(viewPos));
+}
+
+vec3 FeetPlayerToViewPos(vec3 feetPlayerPos) {
+	return transMAD(gbufferModelView, feetPlayerPos);
+}
+
+vec3 FeetPlayerToWorldPos(vec3 feetPlayerPos) {
+	return feetPlayerPos + cameraPosition;
+}
+
+vec3 WorldToFeetPlayerPos(vec3 worldPos) {
+	return worldPos - cameraPosition;
+}
+
+// Test the original gbuffer depth before undoing MC_HAND_DEPTH.
+const float HAND_DEPTH_THRESHOLD = 0.56;
+
+bool IsHandDepth(float screenDepth) {
+	return screenDepth < HAND_DEPTH_THRESHOLD;
+}
+
+bool IsHandDepth(SceneDepth depth) {
+	return !depth.isLod && IsHandDepth(depth.screenDepth);
+}
+
+float CorrectHandDepth(float screenDepth) {
+	return IsHandDepth(screenDepth) ? screenDepth * rcp(MC_HAND_DEPTH) + (0.5 - 0.5 / MC_HAND_DEPTH) : screenDepth;
+}
+
+SceneDepth CorrectHandDepth(SceneDepth depth) {
+	if (!depth.isLod) depth.screenDepth = CorrectHandDepth(depth.screenDepth);
+	return depth;
+}
+
+// delta includes the camera movement and any object motion in world axes.
+vec3 FeetPlayerToPreviousScreenPos(vec3 feetPlayerPos, vec3 delta, mat4 previousProjection, vec2 previousJitter) {
+	vec3 previousViewPos = transMAD(gbufferPreviousModelView, feetPlayerPos + delta);
+	return ViewToScreenPos(previousViewPos, previousProjection, previousJitter);
+}
+
+vec3 FeetPlayerToPreviousScreenPos(vec3 feetPlayerPos, SceneDepth depth, vec2 previousJitter) {
+	vec3 delta = IsHandDepth(depth) ? vec3(0.0) : cameraMovement;
+	mat4 previousProjection = depth.isLod ? lodPrevProjection : gbufferPreviousProjection;
+	return FeetPlayerToPreviousScreenPos(feetPlayerPos, delta, previousProjection, previousJitter);
+}
+
+// Motion vectors use unjittered positions in both frames.
+vec3 ReprojectScreenPos(vec2 screenUv, SceneDepth depth) {
+	vec3 viewPos = ScreenToViewPos(screenUv, depth, NO_JITTER);
+	return FeetPlayerToPreviousScreenPos(ViewToFeetPlayerPos(viewPos), depth, NO_JITTER);
 }
 
 vec3 ReprojectScreenPos(vec3 screenPos) {
-	vec3 position = ScreenToViewPosRaw(screenPos); // To view
-	position = transMAD(gbufferModelViewInverse, position); // To world
-
-	position += cameraMovement * step(0.56, screenPos.z); // To previous world
-	position = transMAD(gbufferPreviousModelView, position); // To previous view
-	position = projMAD(gbufferPreviousProjection, position) * rcp(-position.z); // To previous NDC
-
-	return position * 0.5 + 0.5;
+	return ReprojectScreenPos(screenPos.xy, SceneDepth(screenPos.z, false));
 }
-
-float ScreenToViewDepth(float depth) {
-	return -gbufferProjection[3].z / (gbufferProjection[2].z + (depth * 2.0 - 1.0));
-}
-
-float ViewToScreenDepth(float depth) {
-	return 0.5 - (gbufferProjection[3].z / depth + gbufferProjection[2].z) * 0.5;
-}
-
-//================================================================================================//
-
-#if defined LOD_MOD
-	vec3 ScreenToViewPosRawLod(vec3 screenPos) {
-		vec3 ndcPos = screenPos * 2.0 - 1.0;
-		return projectAndDivide(lodProjectionInv, ndcPos);
-	}
-
-	vec3 ScreenToViewPosLod(vec3 screenPos) {
-		vec3 ndcPos = screenPos * 2.0 - 1.0;
-		#ifdef SHOULD_APPLY_JITTER
-			ndcPos.xy -= taaJitter;
-		#endif
-		return projectAndDivide(lodProjectionInv, ndcPos);
-	}
-
-	vec3 ScreenToViewPosLod(vec2 screenPos) {
-		vec3 ndcPos = vec3(screenPos, loadDepth0Lod(uvToTexel(screenPos))) * 2.0 - 1.0;
-		#ifdef SHOULD_APPLY_JITTER
-			ndcPos.xy -= taaJitter;
-		#endif
-		return projectAndDivide(lodProjectionInv, ndcPos);
-	}
-
-	vec3 ViewToScreenPosRawLod(vec3 viewPos) {
-		vec3 ndcPos = projMAD(lodProjection, viewPos) * rcp(-viewPos.z);
-
-		return ndcPos * 0.5 + 0.5;
-	}
-
-	vec3 ViewToScreenPosLod(vec3 viewPos) {
-		vec3 ndcPos = projMAD(lodProjection, viewPos) * rcp(-viewPos.z);
-		#ifdef SHOULD_APPLY_JITTER
-			ndcPos.xy += taaJitter;
-		#endif
-		return ndcPos * 0.5 + 0.5;
-	}
-
-	vec3 ReprojectScreenPosLod(vec3 screenPos) {
-		vec3 position = ScreenToViewPosRawLod(screenPos); // To view
-		position = transMAD(gbufferModelViewInverse, position); // To world
-
-		position += cameraMovement/*  * step(0.56, screenPos.z) */; // To previous world
-		position = transMAD(gbufferPreviousModelView, position); // To previous view
-		position = projMAD(lodPrevProjection, position) * rcp(-position.z); // To previous NDC
-
-		return position * 0.5 + 0.5;
-	}
-
-	float ScreenToViewDepthLod(float depth) {
-		return -lodProjection[3].z / (lodProjection[2].z + (depth * 2.0 - 1.0));
-	}
-
-	float ViewToScreenDepthLod(float depth) {
-		return 0.5 - (lodProjection[3].z / depth + lodProjection[2].z) * 0.5;
-	}
-#endif
 
 #endif // INCLUDE_LIB_UNIVERSAL_TRANSFORM

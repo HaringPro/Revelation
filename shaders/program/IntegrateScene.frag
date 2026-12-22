@@ -49,52 +49,51 @@ layout(location = 0) out vec4 sceneOut;
 #include "/lib/lighting/SSRT.glsl"
 
 void CalculateTranslucentRefraction(inout vec3 sceneColor, ivec2 texelPos, vec3 viewPos, vec3 screenPos, bool waterMask) {
-	vec3 viewNormal = mat3(gbufferModelView) * FetchSurfaceNormal(texelPos);
+	vec3 viewNormal = WorldToViewDir(FetchSurfaceNormal(texelPos));
 	vec3 viewDir = normalize(viewPos);
 
     float eta = waterMask ? (isEyeInWater == 1 ? WATER_IOR : 1.0 / WATER_IOR) : 1.0 / GLASS_IOR;
-	vec3 refractedDir = refract(viewDir, viewNormal, eta);
+	vec3 refractedViewDir = refract(viewDir, viewNormal, eta);
 
 	#ifdef RAYTRACED_REFRACTION
 		float dither = BlueNoise(texelPos, frameCounter);
-		vec3 hitPos;
-		if (!ScreenSpaceRaytrace(viewPos, refractedDir, dither, REFRACTION_SAMPLES, hitPos)) {
+		vec3 hitScreenPos;
+		if (!ScreenSpaceRaytrace(viewPos, refractedViewDir, dither, REFRACTION_SAMPLES, hitScreenPos)) {
             return;
         }
 
-		vec2 refractedCoord = hitPos.xy;
+		vec2 refractedUv = hitScreenPos.xy;
 	#else
         // Newton's method for refraction
         // https://jcgt.org/published/0015/01/03/
-        vec3 viewPosBack = ScreenToViewPos(vec3(screenPos.xy, loadDepth1(texelPos)));
-		vec2 refractedCoord = screenPos.xy;
+        vec3 backViewPos = ScreenToViewPos(screenPos.xy, FetchOpaqueDepth(texelPos));
+		vec2 refractedUv = screenPos.xy;
 
         for (uint i = 0u; i < REFRACTION_SAMPLES; ++i) {
-            float denom = dot(viewNormal, refractedDir);
+            float denom = dot(viewNormal, refractedViewDir);
             if (abs(denom) < EPS) break;
 
-            float t = dot(viewPosBack - viewPos, viewNormal) / denom;
-            vec3 hitViewPos = viewPos + refractedDir * t;
+            float t = dot(backViewPos - viewPos, viewNormal) / denom;
+            vec3 hitViewPos = viewPos + refractedViewDir * t;
 
             vec3 hitScreenPos = ViewToScreenPos(hitViewPos);
             ivec2 hitTexelPos = uvToTexelScaled(hitScreenPos.xy);
 
-            vec3 screenPosBack = vec3(hitScreenPos.xy, loadDepth1(hitTexelPos));
-            viewPosBack = ScreenToViewPos(screenPosBack);
-            viewNormal = mat3(gbufferModelView) * FetchGeometryNormal(hitTexelPos);
+            backViewPos = ScreenToViewPos(hitScreenPos.xy, FetchOpaqueDepth(hitTexelPos));
+            viewNormal = WorldToViewDir(FetchGeometryNormal(hitTexelPos));
 
-            if (sdot(hitViewPos - viewPosBack) < 0.25) {
-                refractedCoord = hitScreenPos.xy;
+            if (sdot(hitViewPos - backViewPos) < 0.25) {
+                refractedUv = hitScreenPos.xy;
                 break;
             }
         }
 
-        float refractedDepth = loadDepth1(uvToTexelScaled(refractedCoord));
-        refractedCoord = mix(refractedCoord, screenPos.xy, step(refractedDepth, screenPos.z));
+        float refractedScreenDepth = SceneToGbufferDepth(FetchOpaqueDepth(uvToTexelScaled(refractedUv)));
+        refractedUv = mix(refractedUv, screenPos.xy, step(refractedScreenDepth, screenPos.z));
 	#endif
 
-    ivec2 refractedTexel = uvToTexelScaled(refractedCoord);
-	float confidence = smoothstep(0.8, 1.0, maxOf(abs(refractedCoord * 2.0 - 1.0)));
+    ivec2 refractedTexel = uvToTexelScaled(refractedUv);
+	float confidence = smoothstep(0.8, 1.0, maxOf(abs(ScreenToNdcPos(refractedUv, NO_JITTER))));
     sceneColor = mix(loadSceneMain(refractedTexel), sceneColor, confidence);
 
     // Skybox reflection for occluded water
@@ -103,13 +102,13 @@ void CalculateTranslucentRefraction(inout vec3 sceneColor, ivec2 texelPos, vec3 
         if (waterData.x > 0.0) {
             vec3 worldNormal = OctDecodeUnorm(Unpack2x8(waterData.y));
 
-            vec3 worldDir = mat3(gbufferModelViewInverse) * ScreenToViewDir(refractedCoord);
+            vec3 worldDir = ScreenToWorldDir(refractedUv);
 
             float NdotV = abs(dot(worldNormal, worldDir));
-            vec3 rayDir = worldDir + worldNormal * NdotV * 2.0;
+            vec3 reflectedWorldDir = worldDir + worldNormal * NdotV * 2.0;
 
-            vec2 skyMapCoord = ProjectSkyMap(rayDir);
-            vec3 skyRadiance = textureBicubic(skyEnvMapTex, skyMapCoord).rgb;
+            vec2 skyMapUv = ProjectSkyMap(reflectedWorldDir);
+            vec3 skyRadiance = textureBicubic(skyEnvMapTex, skyMapUv).rgb;
 
             vec2 lightmap = Unpack2x8U(loadMaterialPack(refractedTexel).x);
 
@@ -125,13 +124,13 @@ mat2x3 UnpackFogData(uvec2 data) {
     return mat2x3(DecodeRGBE8U(data.x), DecodeRGBE8U(data.y));
 }
 
-mat2x3 UpscaleVolumetricFog(ivec2 texelPos, float linearDepth) {
+mat2x3 UpscaleVolumetricFog(ivec2 texelPos, float viewDepth) {
     ivec2 fogTexelMax = ivec2(scaledHalfViewSize) - 1;
 
     ivec2 randTexel = ivec2(vec2(texelPos >> 1) + BlueNoise(texelPos, frameCounter + 7));
     randTexel = min(randTexel, fogTexelMax);
 
-    float sigmaZ = -32.0 / linearDepth;
+    float sigmaZ = -32.0 / viewDepth;
 
     mat2x3 sum = UnpackFogData(texelFetch(colortex11, randTexel, 0).xy);
     float sumWeight = 1.0;
@@ -141,7 +140,7 @@ mat2x3 UpscaleVolumetricFog(ivec2 texelPos, float linearDepth) {
         uvec3 sampleFogData = texelFetch(colortex11, sampleTexel, 0).xyz;
 
         float sampleDepth = uintBitsToFloat(sampleFogData.z);
-        float weight = exp2(abs(sampleDepth - linearDepth) * sigmaZ);
+        float weight = exp2(abs(sampleDepth - viewDepth) * sigmaZ);
 
         sum += UnpackFogData(sampleFogData.xy) * weight;
         sumWeight += weight;
@@ -154,12 +153,10 @@ mat2x3 UpscaleVolumetricFog(ivec2 texelPos, float linearDepth) {
 //======// Main //================================================================================//
 void main() {
 	ivec2 texelPos = ivec2(gl_FragCoord.xy);
-	vec2 screenCoord = gl_FragCoord.xy * scaledTexelSize;
+	vec2 screenUv = gl_FragCoord.xy * scaledTexelSize;
 
-	float depth = loadDepth0(texelPos);
-
-	vec3 screenPos = vec3(screenCoord, depth);
-	vec3 viewPos = ScreenToViewPos(screenPos);
+	SceneDepth depth = FetchSceneDepth(texelPos);
+	vec3 viewPos = ScreenToViewPos(screenUv, depth);
 
 	uvec4 materialPack = loadMaterialPack(texelPos);
 
@@ -172,22 +169,16 @@ void main() {
 
 	// Process refraction
 	if (glassMask || waterMask) {
-        CalculateTranslucentRefraction(sceneColor, texelPos, viewPos, screenPos, waterMask);
+		vec3 screenPos = vec3(screenUv, SceneToGbufferDepth(depth));
+		CalculateTranslucentRefraction(sceneColor, texelPos, viewPos, screenPos, waterMask);
 	}
 
-	#if defined LOD_MOD
-		if (depth > 1.0 - EPS) {
-			depth = screenPos.z = loadDepth0Lod(texelPos);
-			viewPos = ScreenToViewPosLod(screenPos);
-		}
-	#endif
+	float viewDistance = length(viewPos);
+	vec3 eyePlayerPos = ViewToEyePlayerPos(viewPos);
+	vec3 worldDir = eyePlayerPos / viewDistance;
+	vec3 feetPlayerPos = EyePlayerToFeetPlayerPos(eyePlayerPos);
 
-	float viewDist = length(viewPos);
-	vec3 worldPos = mat3(gbufferModelViewInverse) * viewPos;
-	vec3 worldDir = worldPos / viewDist;
-	worldPos += gbufferModelViewInverse[3].xyz;
-
-	if (lessThanFLT1(depth)) {
+	if (lessThanFLT1(depth.screenDepth)) {
 		vec4 translucentColor = loadAlbedo(texelPos);
 		vec3 albedo = sRGBToLinear(translucentColor.rgb) * sRGB_2_Rec2020;
 
@@ -218,10 +209,10 @@ void main() {
 		// Border fog
 		#ifdef BORDER_FOG
 			if (isEyeInWater == 0) {
-				float density = exp2(-0.1 * max0(worldPos.y - 63.0)) * pow8(sdot(worldPos.xz) * rcp(lodRenderDist * lodRenderDist));
+				float density = exp2(-0.1 * max0(feetPlayerPos.y - 63.0)) * pow8(sdot(feetPlayerPos.xz) * rcp(lodRenderDist * lodRenderDist));
 				float transmittance = exp2(-BORDER_FOG_FALLOFF * density);
 
-				vec3 skyRadiance = AtmosphereSkyView(atmosphereViewPos, worldDir, sunDirWorld);
+				vec3 skyRadiance = AtmosphereSkyView(atmosphereCameraPos, worldDir, sunDirWorld);
 				sceneColor = mix(skyRadiance, sceneColor, transmittance);
 			}
 		#endif
@@ -239,7 +230,7 @@ void main() {
 			fogMask = mean(volFogData[1]);
 	    #else
 			float cameraHeight = eyeAltitude - VF_HEIGHT;
-			float rayLength = min(viewDist, lodRenderDist);
+			float rayLength = min(viewDistance, lodRenderDist);
 
 			ExponentialHeightFog(
 				global.directIlluminance * eyeSkylightSmooth,
@@ -258,14 +249,14 @@ void main() {
 		#ifdef UW_VOLUMETRIC_FOG
 			mat2x3 waterFog = UpscaleVolumetricFog(texelPos, -viewPos.z);
 		#else
-			mat2x3 waterFog = AnalyticWaterFog(eyeSkylightSmooth, viewDist, LdotV);
+			mat2x3 waterFog = AnalyticWaterFog(eyeSkylightSmooth, viewDistance, LdotV);
 		#endif
 		sceneColor = ApplyFog(sceneColor, waterFog);
 		fogMask = mean(waterFog[1]);
 	}
 
 	// Vanilla fog
-	RenderVanillaFog(sceneColor, fogMask, viewDist);
+	RenderVanillaFog(sceneColor, fogMask, viewDistance);
 
 	#if DEBUG_NORMALS == 1
 		sceneColor = FetchSurfaceNormal(texelPos) * 0.5 + 0.5;

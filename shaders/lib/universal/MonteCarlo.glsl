@@ -89,20 +89,20 @@ vec3 SampleGGX(vec2 xy, float alpha) {
 // Sampling Visible GGX Normals with Spherical Caps
 // https://arxiv.org/pdf/2306.05044
 // PDF = D * G_SmithV / (4 * NoV)
-vec3 SampleVisibleGGX(vec3 viewDir, float alpha, vec2 xy) {
+vec3 SampleVisibleGGX(vec3 tangentDir, float alpha, vec2 xy) {
 	// Importance sampling bias
 	xy.y *= 1.0 - SPECULAR_IMPORTANCE_SAMPLING_BIAS;
 
 	// stretch
-	viewDir = normalize(vec3(alpha * viewDir.xy, viewDir.z));
+	tangentDir = normalize(vec3(alpha * tangentDir.xy, tangentDir.z));
 
 	float phi = TAU * xy.x;
-	float cosTheta = 1.0 - viewDir.z * xy.y - xy.y;
+	float cosTheta = 1.0 - tangentDir.z * xy.y - xy.y;
 	float sinTheta = sqrt(saturate(1.0 - cosTheta * cosTheta));
-	viewDir += vec3(cossin(phi) * sinTheta, cosTheta);
+	tangentDir += vec3(cossin(phi) * sinTheta, cosTheta);
 
 	// unstretch
-	return normalize(vec3(alpha * viewDir.xy, viewDir.z));
+	return normalize(vec3(alpha * tangentDir.xy, tangentDir.z));
 }
 
 // https://ggx-research.github.io/publication/2023/06/09/publication-ggx.html

@@ -9,7 +9,7 @@ layout(location = 1) out uvec2 materialOut;
 layout(location = 2) out vec4 normalOut;
 layout(location = 3) out vec4 waterOut;
 
-vec3 VoxyFaceNormal(uint face) {
+vec3 VoxyWorldFaceNormal(uint face) {
 	return vec3(
 		uint((face >> 1u) == 2u),
 		uint((face >> 1u) == 0u),
@@ -17,12 +17,7 @@ vec3 VoxyFaceNormal(uint face) {
 	) * uintBitsToFloat((face << 31u) ^ 0xBF800000u);
 }
 
-vec3 ScreenToViewPos(vec3 screenPos) {
-	vec3 ndcPos = screenPos * 2.0 - 1.0;
-	return projectAndDivide(vxProjInv, ndcPos);
-}
-
-vec2 VoxyScreenCoord(vec2 fragCoord) {
+vec2 VoxyScreenUv(vec2 fragCoord) {
 	return fragCoord / vec2(textureSize(vxDepthTexOpaque, 0));
 }
 
@@ -37,7 +32,7 @@ float BlueNoise(ivec2 texel, int frame) {
 
 void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	ivec2 texelPos = ivec2(gl_FragCoord.xy);
-	vec2 screenCoord = VoxyScreenCoord(gl_FragCoord.xy);
+	vec2 screenUv = VoxyScreenUv(gl_FragCoord.xy);
 
 	vec4 baseColor = parameters.sampledColour * parameters.tinting;
 	vec2 lightmap = vec2(0.0, saturate((parameters.lightMap.y - 0.03125) * 1.06667));
@@ -46,8 +41,8 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	bool waterMask = surfaceID == MAT_WATER;
 	uint materialId = waterMask || surfaceID == MAT_NETHER_PORTAL ? surfaceID : MAT_GLASS;
 
-	vec3 geoNormal = VoxyFaceNormal(parameters.face);
-	vec2 encodedNormal = OctEncodeSnorm(geoNormal);
+	vec3 worldGeoNormal = VoxyWorldFaceNormal(parameters.face);
+	vec2 encodedNormal = OctEncodeSnorm(worldGeoNormal);
 
 	materialOut.x = Pack2x8U(lightmap);
 	materialOut.y = materialId;
@@ -57,30 +52,24 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	waterOut = vec4(0.0);
 
 	if (waterMask) {
-		vec3 viewPos = ScreenToViewPos(vec3(screenCoord, gl_FragCoord.z));
-		vec3 worldPos = transMAD(gbufferModelViewInverse, viewPos);
+		vec3 viewPos = ScreenToViewPos(vec3(screenUv, gl_FragCoord.z), vxProjInv, NO_JITTER);
+		vec3 feetPlayerPos = transMAD(gbufferModelViewInverse, viewPos);
 
-		vec3 worldDir = normalize(worldPos - gbufferModelViewInverse[3].xyz);
+		vec3 worldDir = normalize(feetPlayerPos - gbufferModelViewInverse[3].xyz);
 
-		mat3 tbnMatrix = BuildOrthonormalBasis(geoNormal);
+		mat3 tbnMatrix = BuildOrthonormalBasis(worldGeoNormal);
 
-		vec3 minecraftPos = worldPos + cameraPosition;
-		#ifdef WATER_PARALLAX
-			vec3 worldNormal = CalculateWaterNormal(minecraftPos, worldDir * tbnMatrix);
-		#else
-			vec3 worldNormal = CalculateWaterNormal(minecraftPos.xz);
-		#endif
-
-		worldNormal = tbnMatrix * worldNormal;
+		vec3 worldPos = feetPlayerPos + cameraPosition;
+		vec3 worldNormal = CalculateWaterWorldNormal(worldPos, worldDir, tbnMatrix);
 
 		vec2 encodedWaterNormal = OctEncodeSnorm(worldNormal);
 		normalOut.zw = encodedWaterNormal;
 
-		float depthBack = texelFetch(vxDepthTexOpaque, texelPos, 0).x;
-		vec3 viewPosBack = ScreenToViewPos(vec3(screenCoord, depthBack));
-		vec3 worldPosBack = transMAD(gbufferModelViewInverse, viewPosBack);
+		float backScreenDepth = texelFetch(vxDepthTexOpaque, texelPos, 0).x;
+		vec3 backViewPos = ScreenToViewPos(vec3(screenUv, backScreenDepth), vxProjInv, NO_JITTER);
+		vec3 backFeetPlayerPos = transMAD(gbufferModelViewInverse, backViewPos);
 
-		float waterDepth = distance(worldPos, worldPosBack);
+		float waterDepth = distance(feetPlayerPos, backFeetPlayerPos);
 		waterOut = vec4(waterDepth * rcp255, Pack2x8(encodedWaterNormal * 0.5 + 0.5), 0.0, 1.0);
 	} else {
 		albedoOut = baseColor;

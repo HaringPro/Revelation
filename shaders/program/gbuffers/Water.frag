@@ -40,11 +40,12 @@ in vec2 texCoord;
 in vec2 lightmap;
 flat in uint materialID;
 
-in vec3 worldPos;
+in vec3 feetPlayerPos;
 
 //======// Function //============================================================================//
 
 #include "/lib/universal/Transform.glsl"
+#include "/lib/universal/Fetch.glsl"
 #include "/lib/universal/Random.glsl"
 
 #define PHYSICS_OCEAN_SUPPORT
@@ -69,22 +70,22 @@ void main() {
     #endif
 
 	// Construct TBN matrix
-	vec3 deltaPos1 = dFdx(worldPos);
-	vec3 deltaPos2 = dFdy(worldPos);
+	vec3 dPlayerPosDx = dFdx(feetPlayerPos);
+	vec3 dPlayerPosDy = dFdy(feetPlayerPos);
 
-	vec3 geoNormal = normalize(cross(deltaPos1, deltaPos2));
-    normalOut.xy = OctEncodeSnorm(geoNormal);
+	vec3 worldGeoNormal = normalize(cross(dPlayerPosDx, dPlayerPosDy));
+    normalOut.xy = OctEncodeSnorm(worldGeoNormal);
 
     vec2 deltaUv1 = dFdx(texCoord);
     vec2 deltaUv2 = dFdy(texCoord);
 
-    vec3 tangentPerp = deltaPos2 * deltaUv1.x - deltaPos1 * deltaUv2.x;
-    vec3 tangent = normalize(cross(tangentPerp, geoNormal));
+    vec3 worldTangentPerp = dPlayerPosDy * deltaUv1.x - dPlayerPosDx * deltaUv2.x;
+    vec3 worldTangent = normalize(cross(worldTangentPerp, worldGeoNormal));
 
-    vec3 bitangentPerp = deltaPos2 * deltaUv1.y - deltaPos1 * deltaUv2.y;
-    vec3 bitangent = normalize(cross(bitangentPerp, geoNormal));
+    vec3 worldBitangentPerp = dPlayerPosDy * deltaUv1.y - dPlayerPosDx * deltaUv2.y;
+    vec3 worldBitangent = normalize(cross(worldBitangentPerp, worldGeoNormal));
 
-    mat3 tbnMatrix = mat3(tangent, bitangent, geoNormal);
+    mat3 tbnMatrix = mat3(worldTangent, worldBitangent, worldGeoNormal);
 
     #if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
         deltaUv1 *= renderScale.x;
@@ -93,38 +94,31 @@ void main() {
 
 	if (materialID == MAT_WATER) { // water
 		ivec2 texelPos = ivec2(gl_FragCoord.xy);
-		vec3 worldDir = normalize(worldPos - gbufferModelViewInverse[3].xyz);
-		vec3 minecraftPos = worldPos + cameraPosition;
-
 		#ifdef PHYSICS_OCEAN
 			WavePixelData wave = physics_wavePixel(physics_localPosition.xz, physics_localWaviness, physics_iterationsNormal, physics_gameTime);
 
 			vec3 worldNormal = wave.normal;
 		#else
-			#ifdef WATER_PARALLAX
-				vec3 worldNormal = CalculateWaterNormal(minecraftPos, worldDir * tbnMatrix);
-			#else
-				vec3 worldNormal = CalculateWaterNormal(minecraftPos.xz);
-			#endif
-
-			worldNormal = tbnMatrix * worldNormal;
+			vec3 worldPos = FeetPlayerToWorldPos(feetPlayerPos);
+			vec3 worldDir = normalize(FeetPlayerToEyePlayerPos(feetPlayerPos));
+			vec3 worldNormal = CalculateWaterWorldNormal(worldPos, worldDir, tbnMatrix);
 		#endif
 
 		#ifdef RAIN_PUDDLES
 			if (RainRipplesActive() && lightmap.y > 0.8) {
-				vec2 rippleSlope = RippleSlope(worldPos, geoNormal) * (saturate(lightmap.y * 5.0 - 4.0) * 0.25);
+				vec2 rippleSlope = RippleSlope(feetPlayerPos, worldGeoNormal) * (saturate(lightmap.y * 5.0 - 4.0) * 0.25);
 				worldNormal = normalize(worldNormal + vec3(rippleSlope, 0.0).xzy);
 			}
 		#endif
 
-		float depthBack = loadDepth1(texelPos);
-		vec3 viewPosBack = ScreenToViewPos(vec3(gl_FragCoord.xy * scaledTexelSize, depthBack));
-		vec3 worldPosBack = transMAD(gbufferModelViewInverse, viewPosBack);
+		vec2 screenUv = gl_FragCoord.xy * scaledTexelSize;
+		vec3 backViewPos = ScreenToViewPos(screenUv, FetchOpaqueDepth(texelPos));
+		vec3 backFeetPlayerPos = ViewToFeetPlayerPos(backViewPos);
 
 		vec2 encodedNormal = OctEncodeSnorm(worldNormal);
 		normalOut.zw = encodedNormal;
 
-        float waterDepth = distance(worldPos, worldPosBack) * rcp255;
+        float waterDepth = distance(feetPlayerPos, backFeetPlayerPos) * rcp255;
 		waterOut = vec4(waterDepth, Pack2x8(encodedNormal * 0.5 + 0.5), 0.0, 1.0);
 	} else {
 		albedoOut = textureGrad(tex, texCoord, deltaUv1, deltaUv2) * vertColor;
@@ -132,11 +126,11 @@ void main() {
 		if (albedoOut.a < alphaTestRef) discard;
 
 		#if defined MC_NORMAL_MAP
-			vec3 normalTex = textureGrad(normals, texCoord, deltaUv1, deltaUv2).rgb;
-			DecodeNormalTex(normalTex);
-			vec3 worldNormal = tbnMatrix * normalTex;
+			vec3 tangentNormal = textureGrad(normals, texCoord, deltaUv1, deltaUv2).rgb;
+			DecodeNormalTex(tangentNormal);
+			vec3 worldNormal = tbnMatrix * tangentNormal;
 		#else
-            vec3 worldNormal = geoNormal;
+            vec3 worldNormal = worldGeoNormal;
 		#endif
 
 		normalOut.zw = OctEncodeSnorm(worldNormal);

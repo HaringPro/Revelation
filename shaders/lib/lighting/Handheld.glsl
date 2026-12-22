@@ -32,45 +32,45 @@ vec4 HandheldEmitter(int itemId) {
 vec3 HandheldOffset(bool mainHand, float radius) {
     float side = mainHand == isRightHanded ? 1.0 : -1.0;
     if (firstPersonCamera) {
-        vec3 pos = vec3(side * 0.25, -0.2, -0.3);
-        vec2 uv = ViewToScreenPos(pos).xy;
-        if (minOf(uv) >= 0.0 && maxOf(uv) < 1.0) {
-            float depth = loadDepth2(uvToTexelScaled(uv));
-            if (depth < 1.0) pos *= saturate((ScreenToViewDepth(depth) + radius) / pos.z);
+        vec3 viewPos = vec3(side * 0.25, -0.2, -0.3);
+        vec2 screenUv = ViewToScreenPos(viewPos).xy;
+        if (minOf(screenUv) >= 0.0 && maxOf(screenUv) < 1.0) {
+            float screenDepth = loadDepth2(uvToTexelScaled(screenUv));
+            if (screenDepth < 1.0) viewPos *= saturate((ScreenDepthToViewZ(screenDepth) + radius) / viewPos.z);
         }
-        return pos;
+        return viewPos;
     }
 
     vec2 forward = playerBodyVector.xz;
     forward = sdot(forward) > EPS ? normalize(forward) : vec2(0.0, 1.0);
     vec2 offset = 0.18 * forward + side * 0.36 * vec2(-forward.y, forward.x);
-    return mat3(gbufferModelView) * vec3(offset.x, -0.68, offset.y);
+    return WorldToViewDir(vec3(offset.x, -0.68, offset.y));
 }
 
 #ifdef HANDHELD_SHADOWS
-float HandheldVisibility(ivec2 texelPos, vec3 viewPos, vec3 geoN, vec3 L, float reach, float dither) {
+float HandheldVisibility(ivec2 texelPos, vec3 viewPos, vec3 viewGeoNormal, vec3 lightViewDir, float reach, float dither) {
     reach = min(reach, 4.0);
-    if (L.z > EPS) reach = min(reach, (-near - viewPos.z) / L.z);
+    if (lightViewDir.z > EPS) reach = min(reach, (-near - viewPos.z) / lightViewDir.z);
     if (viewPos.z >= -near || reach < EPS) return 1.0;
 
     // Clip once in render pixels. Each tap lies strictly inside its interval.
-    vec3 end = viewPos + L * reach;
-    vec2 origin = vec2(texelPos) + 0.5;
-    vec2 delta = ViewToScreenPos(end).xy * scaledViewSize - origin;
-    vec2 edge = mix(origin, scaledViewSize - origin, greaterThan(delta, vec2(0.0)));
-    float limit = saturate(minOf(edge / maxEps(abs(delta))));
+    vec3 endViewPos = viewPos + lightViewDir * reach;
+    vec2 startPixel = vec2(texelPos) + 0.5;
+    vec2 pixelDelta = ViewToScreenPos(endViewPos).xy * scaledViewSize - startPixel;
+    vec2 edgePixels = mix(startPixel, scaledViewSize - startPixel, greaterThan(pixelDelta, vec2(0.0)));
+    float limit = saturate(minOf(edgePixels / maxEps(abs(pixelDelta))));
 
     // Reciprocal view depth is linear along the projected segment.
-    vec2 invZ = -1.0 / vec2(viewPos.z, end.z);
-    vec2 normalStep = 2.0 * geoN.xy * scaledTexelSize * diagonal2(gbufferProjectionInverse);
-    float plane = dot(geoN, viewPos);
+    vec2 invViewDepth = -1.0 / vec2(viewPos.z, endViewPos.z);
+    vec2 normalStep = 2.0 * viewGeoNormal.xy * scaledTexelSize * diagonal2(gbufferProjectionInverse);
+    float plane = dot(viewGeoNormal, viewPos);
     // Limit the depth slab near the emitter, retaining 0.1 blocks for grazing rays.
-    float thickness = min(0.1, -0.02 * end.z / maxEps(abs(L.z)));
+    float thickness = min(0.1, -0.02 * endViewPos.z / maxEps(abs(lightViewDir.z)));
 
     // A short segment gets six evenly spaced taps. Longer rays use two batches,
     // with denser sampling near the receiver and fixed endpoints across frames.
     const int batchSize = 6;
-    bool shortRay = maxOf(abs(delta)) * limit <= float(batchSize);
+    bool shortRay = maxOf(abs(pixelDelta)) * limit <= float(batchSize);
     float first = 1.0;
     for (int i = 0; i < 2 * batchSize; ++i) {
         if (i == batchSize && (shortRay || first < 1.0)) break;
@@ -79,20 +79,20 @@ float HandheldVisibility(ivec2 texelPos, vec3 viewPos, vec3 geoN, vec3 L, float 
         vec2 interval = shortRay ? vec2(i, i + 1) * rcp(float(batchSize)) : sqr(u) * (1.5 - 0.5 * u);
         interval *= limit;
         float t = 0.5 * (interval.x + interval.y);
-        ivec2 texel = ivec2(origin + delta * t);
-        float depth = loadDepth2(texel);
-        float sceneInvZ = (gbufferProjection[2].z + (2.0 * depth - 1.0)) / gbufferProjection[3].z;
+        ivec2 texel = ivec2(startPixel + pixelDelta * t);
+        float screenDepth = loadDepth2(texel);
+        float sceneInvViewDepth = ScreenDepthToInvViewDepth(screenDepth, gbufferProjection);
 
         // Signed height above the receiver plane divided by the sampled view depth.
-        float height = dot(normalStep, vec2(texel - texelPos)) - plane * (sceneInvZ - invZ.x);
-        vec2 rayInvZ = invZ.x + (invZ.y - invZ.x) * interval;
-        bool hit = height > scaledTexelSize.y && sceneInvZ > minOf(rayInvZ)
-                && sceneInvZ * (1.0 - thickness * maxOf(rayInvZ)) < maxOf(rayInvZ);
+        float height = dot(normalStep, vec2(texel - texelPos)) - plane * (sceneInvViewDepth - invViewDepth.x);
+        vec2 rayInvViewDepth = invViewDepth.x + (invViewDepth.y - invViewDepth.x) * interval;
+        bool hit = height > scaledTexelSize.y && sceneInvViewDepth > minOf(rayInvViewDepth)
+                && sceneInvViewDepth * (1.0 - thickness * maxOf(rayInvViewDepth)) < maxOf(rayInvViewDepth);
         first = min(first, hit ? t : 1.0);
     }
 
     // Convert the nearest hit back to view-space travel for the 2 to 4 block fade.
-    float travel = reach * first * invZ.y / mix(invZ.x, invZ.y, first);
+    float travel = reach * first * invViewDepth.y / mix(invViewDepth.x, invViewDepth.y, first);
     return first == 1.0 ? 1.0 : smoothstep(2.0, 4.0, travel);
 }
 #endif
@@ -102,16 +102,16 @@ const uint HANDHELD_SPECULAR = 2u;
 
 // Positions, directions and normals are in view space.
 void HandheldLighting(
-    ivec2 texelPos, vec3 viewPos, vec3 geoNormal, vec3 normal, vec3 V,
+    ivec2 texelPos, vec3 viewPos, vec3 viewGeoNormal, vec3 viewNormal, vec3 toEyeViewDir,
     vec3 albedo, float roughness, vec3 f0, float dither,
     uint lobes, inout vec3 diffuse, inout vec3 specular
 ) {
     if (HELD_LIGHT_BRIGHTNESS <= 0.0 || max(heldBlockLightValue, heldBlockLightValue2) <= 0) return;
 
-    vec3 eye = firstPersonCamera ? vec3(0.0) : transMAD(gbufferModelView, -relativeEyePosition);
-    vec3 fromEye = viewPos - eye;
-    float eyeDist2 = sdot(fromEye);
-    float NdotV = saturate(dot(normal, V));
+    vec3 eyeViewPos = firstPersonCamera ? vec3(0.0) : FeetPlayerToViewPos(-relativeEyePosition);
+    vec3 viewOffset = viewPos - eyeViewPos;
+    float eyeDist2 = sdot(viewOffset);
+    float NdotV = saturate(dot(viewNormal, toEyeViewDir));
 
     for (uint hand = 0u; hand < 2u; ++hand) {
         bool mainHand = hand == 0u;
@@ -121,17 +121,17 @@ void HandheldLighting(
         if (level <= 0 || eyeDist2 >= sqr(range + 1.0)) continue;
 
         vec4 emitter = HandheldEmitter(mainHand ? heldItemId : heldItemId2);
-        vec3 toLight = HandheldOffset(mainHand, emitter.a) - fromEye;
+        vec3 toLight = HandheldOffset(mainHand, emitter.a) - viewOffset;
         float dist2 = sdot(toLight);
         if (dist2 >= sqr(range) || dist2 < EPS) continue;
 
         float invDist = inversesqrt(dist2);
-        vec3 L = toLight * invDist;
-        float NdotL = saturate(dot(normal, L));
+        vec3 lightViewDir = toLight * invDist;
+        float NdotL = saturate(dot(viewNormal, lightViewDir));
         if (NdotL < EPS) continue;
 
         #ifdef HANDHELD_SHADOWS
-            float visibility = HandheldVisibility(texelPos, viewPos, geoNormal, L,
+            float visibility = HandheldVisibility(texelPos, viewPos, viewGeoNormal, lightViewDir,
                 dist2 * invDist - emitter.a, fract(dither + float(hand) * 0.5));
             if (visibility < EPS) continue;
         #else
@@ -143,10 +143,10 @@ void HandheldLighting(
         vec3 radiance = emitter.rgb * (PI * HELD_LIGHT_BRIGHTNESS * float(level) * falloff * visibility * NdotL);
 
         // Guard opposing light and view directions on close surfaces.
-        vec3 H = L + V;
+        vec3 H = lightViewDir + toEyeViewDir;
         H *= inversesqrt(maxEps(sdot(H)));
-        float NdotH = saturate(dot(normal, H));
-        float VdotH = saturate(dot(V, H));
+        float NdotH = saturate(dot(viewNormal, H));
+        float VdotH = saturate(dot(toEyeViewDir, H));
         if ((lobes & HANDHELD_DIFFUSE) != 0u) {
             diffuse += radiance * DiffuseHammon(NdotV, NdotL, VdotH, NdotH, roughness, albedo);
         }

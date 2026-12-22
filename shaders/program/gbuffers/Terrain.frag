@@ -87,7 +87,7 @@ uniform sampler2D specular;
 		float heightU = luminance(sampleU.rgb * sampleU.a);
 		float heightD = luminance(sampleD.rgb * sampleD.a);
 
-		// Compute normal from height differences
+		// Compute tangent-space normal from height differences
 		float deltaX = (heightL - heightR) * quadSize.x * AGN_STRENGTH;
 		float deltaY = (heightD - heightU) * quadSize.y * AGN_STRENGTH;
 
@@ -114,18 +114,18 @@ void main() {
 	float dither = BlueNoise(ivec2(gl_FragCoord.xy), frameCounter);
 
 	normalOut.xy = unpackSnorm2x16(normalPack);
-	vec3 geoNormal = OctDecodeSnorm(normalOut.xy);
+	vec3 worldGeoNormal = OctDecodeSnorm(normalOut.xy);
 
 	// Construct TBN matrix
 	#if defined MC_NORMAL_MAP || defined AUTO_GENERATED_NORMAL
-		vec3 tangent = UnpackSnorm3x10(tangentPack);
-		vec3 bitangent = cross(tangent, geoNormal);
-        bitangent *= 1.0 - 2.0 * float(bitfieldExtract(tangentPack, 30, 1));
-		mat3 tbnMatrix = mat3(tangent, bitangent, geoNormal);
+		vec3 worldTangent = UnpackSnorm3x10(tangentPack);
+		vec3 worldBitangent = cross(worldTangent, worldGeoNormal);
+        worldBitangent *= 1.0 - 2.0 * float(bitfieldExtract(tangentPack, 30, 1));
+		mat3 tbnMatrix = mat3(worldTangent, worldBitangent, worldGeoNormal);
 	#endif
 
 	vec3 viewPos = ScreenToViewPos(vec3(gl_FragCoord.xy * scaledTexelSize, gl_FragCoord.z));
-	vec3 worldPos = mat3(gbufferModelViewInverse) * viewPos;
+	vec3 eyePlayerPos = ViewToEyePlayerPos(viewPos);
 
 	vec2 realTexCoord = texCoord;
 
@@ -145,37 +145,37 @@ void main() {
             vec2 localCoord = atlasToLocal(texCoord);
             float sampleHeight = SampleHeight(localCoord);
 
-            float worldLengthSq = sdot(worldPos);
-            float worldLengthInv = inversesqrt(worldLengthSq);
-            float parallaxFade = smoothstep(64.0, 32.0, worldLengthSq * worldLengthInv);
+            float viewDistanceSq = sdot(eyePlayerPos);
+            float invViewDistance = inversesqrt(viewDistanceSq);
+            float parallaxFade = smoothstep(64.0, 32.0, viewDistanceSq * invViewDistance);
 
             if (lessThanFLT1(sampleHeight) && parallaxFade > EPS) {
-                vec3 tangentWorldPos = worldPos * tbnMatrix;
-                vec3 tangentWorldDir = tangentWorldPos * worldLengthInv;
-                vec3 localPos = CalculateParallax(localCoord, tangentWorldDir, dither, parallaxFade);
-                realTexCoord = localToAtlas(localPos.xy);
+                vec3 tangentPos = eyePlayerPos * tbnMatrix;
+                vec3 tangentDir = tangentPos * invViewDistance;
+                vec3 parallaxPos = CalculateParallax(localCoord, tangentDir, dither, parallaxFade);
+                realTexCoord = localToAtlas(parallaxPos.xy);
 
-                vec4 normalTex = textureGrad(normals, realTexCoord, deltaUv1, deltaUv2);
-                tangentNormal = normalTex.xyz;
+                vec4 normalHeight = textureGrad(normals, realTexCoord, deltaUv1, deltaUv2);
+                tangentNormal = normalHeight.xyz;
                 DecodeNormalTex(tangentNormal);
 
                 #ifdef PARALLAX_SHADOW
                     // Store offset between parallaxed screen depth and original depth
-                    viewPos.z += viewPos.z / maxEps(-dot(worldPos, geoNormal)) * oms(localPos.z) * PARALLAX_DEPTH;
-                    parallaxOffsetOut = ViewToScreenDepth(viewPos.z) - gl_FragCoord.z;
+                    float parallaxViewZ = viewPos.z + viewPos.z / maxEps(-dot(eyePlayerPos, worldGeoNormal)) * oms(parallaxPos.z) * PARALLAX_DEPTH;
+                    parallaxOffsetOut = ViewZToScreenDepth(parallaxViewZ) - gl_FragCoord.z;
                 #endif
 
                 #ifdef PARALLAX_BASED_NORMAL
-                if (normalTex.w > localPos.z + rcp255) {
-                    tangentNormal = HeightBasedNormal(localPos.xy);
+                if (normalHeight.w > parallaxPos.z + rcp255) {
+                    tangentNormal = HeightBasedNormal(parallaxPos.xy);
                 }
                 #endif
             }
         #endif
 
-        vec3 normal = tbnMatrix * tangentNormal;
+        vec3 worldNormal = tbnMatrix * tangentNormal;
     #else
-        vec3 normal = geoNormal;
+        vec3 worldNormal = worldGeoNormal;
     #endif
 
 	vec4 albedo = textureGrad(tex, realTexCoord, deltaUv1, deltaUv2);
@@ -188,9 +188,9 @@ void main() {
 		albedoOut = vec4(1.0);
 	#endif
 
-	vec3 playerPos = worldPos + gbufferModelViewInverse[3].xyz;
+	vec3 feetPlayerPos = EyePlayerToFeetPlayerPos(eyePlayerPos);
 	materialOut.x = Pack2x8U(lightmap, dither);
-	materialOut.y = WriteBuiltinMaterial(materialID, albedoOut.rgb, fract(playerPos + cameraPosition));
+	materialOut.y = WriteBuiltinMaterial(materialID, albedoOut.rgb, fract(FeetPlayerToWorldPos(feetPlayerPos)));
 
 	#if defined MC_SPECULAR_MAP
 		vec4 specularTex = textureGrad(specular, realTexCoord, deltaUv1, deltaUv2);
@@ -201,11 +201,11 @@ void main() {
 	// Compute rain puddles
 	#if defined RAIN_PUDDLES && defined DIMENSION_OVERWORLD
 		if (wetnessCustom > EPS) {
-			ApplyRainPuddleMaterial(albedoOut.rgb, specularTex.rgb, playerPos, normal, geoNormal, lightmap.y);
+			ApplyRainPuddleMaterial(albedoOut.rgb, specularTex.rgb, feetPlayerPos, worldNormal, worldGeoNormal, lightmap.y);
 		}
 	#endif
 
-	normalOut.zw = OctEncodeSnorm(normal);
+	normalOut.zw = OctEncodeSnorm(worldNormal);
 
 	materialOut.z = Pack2x8U(specularTex.xy);
 	materialOut.w = Pack2x8U(specularTex.zw);

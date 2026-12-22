@@ -12,13 +12,33 @@ float CalcDistortionFactor(vec2 shadowClipPos) {
 	return max0(distortionCurve * invClipLength) * rcp(SHADOW_DISTORTION_STRENGTH);
 }
 
-vec3 DistortShadowSpace(vec3 shadowClipPos, float distortionFactor) {
+vec3 DistortShadowClipPos(vec3 shadowClipPos, float distortionFactor) {
 	return shadowClipPos * vec3(vec2(distortionFactor), 0.2);
 }
 
-vec3 DistortShadowSpace(vec3 shadowClipPos) {
-	float distortionFactor = CalcDistortionFactor(shadowClipPos.xy);
-	return shadowClipPos * vec3(vec2(distortionFactor), 0.2);
+vec3 DistortShadowClipPos(vec3 shadowClipPos) {
+	return DistortShadowClipPos(shadowClipPos, CalcDistortionFactor(shadowClipPos.xy));
+}
+
+// The orthographic shadow projection has w = 1. Distortion is applied once,
+// after all offsets or ray steps in undistorted clip space.
+vec3 FeetPlayerToShadowClipPos(vec3 feetPlayerPos) {
+	vec3 shadowViewPos = transMAD(shadowModelView, feetPlayerPos);
+	return projMAD(shadowProjection, shadowViewPos);
+}
+
+vec3 WorldToShadowClipDir(vec3 worldDir) {
+	return mat3(shadowModelView) * worldDir * diagonal3(shadowProjection);
+}
+
+vec3 ShadowClipToScreenPos(vec3 shadowClipPos) {
+	return NdcToScreenPos(DistortShadowClipPos(shadowClipPos), NO_JITTER);
+}
+
+vec3 FeetPlayerToShadowScreenPos(vec3 feetPlayerPos, out float distortionFactor) {
+	vec3 shadowClipPos = FeetPlayerToShadowClipPos(feetPlayerPos);
+	distortionFactor = CalcDistortionFactor(shadowClipPos.xy);
+	return NdcToScreenPos(DistortShadowClipPos(shadowClipPos, distortionFactor), NO_JITTER);
 }
 
 #endif // INCLUDE_LIB_SHADOW_COMMON

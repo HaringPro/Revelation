@@ -1,9 +1,13 @@
-
 #define uvToTexel(coord)            ivec2((coord) * originViewSize)
 #define texelToUv(texel)            ((vec2(texel) + 0.5) * originTexelSize)
 #define uvToTexelScaled(coord)      ivec2((coord) * scaledViewSize)
 #define texelToUvScaled(texel)      ((vec2(texel) + 0.5) * scaledTexelSize)
 
+// Keep each depth with its projection. LODs use different near and far planes.
+struct SceneDepth {
+	float screenDepth;
+	bool isLod;
+};
 
 #define loadDepth0(texel) 			texelFetch(depthtex0, texel, 0).x
 #define loadDepth1(texel) 			texelFetch(depthtex1, texel, 0).x
@@ -19,8 +23,3 @@
 
 #define cloudReconstructTex         colortex9
 #define cloudReconstructImg         colorimg9
-
-#if defined LOD_MOD
-	#define loadDepth0Lod(texel) 	texelFetch(lodDepthTex0, texel, 0).x
-	#define loadDepth1Lod(texel)	texelFetch(lodDepthTex1, texel, 0).x
-#endif

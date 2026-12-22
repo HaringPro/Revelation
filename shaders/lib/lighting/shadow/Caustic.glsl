@@ -3,9 +3,9 @@
 
 vec2 WaterRefractionSlope(vec3 encodedNormal) {
 	vec3 waveNormal = normalize(encodedNormal * 2.0 - 1.0);
-	vec3 refractDir = refract(-shadowDirWorld, waveNormal, 1.0 / WATER_IOR);
+	vec3 refractedWorldDir = refract(-shadowDirWorld, waveNormal, 1.0 / WATER_IOR);
 
-	return refractDir.xz * rcp(abs(refractDir.y));
+	return refractedWorldDir.xz * rcp(abs(refractedWorldDir.y));
 }
 
 vec2 WaterRefractionOffset(vec3 encodedNormal, float waterDepth, vec2 flatSlope) {
@@ -13,15 +13,15 @@ vec2 WaterRefractionOffset(vec3 encodedNormal, float waterDepth, vec2 flatSlope)
 }
 
 float EvaluateWaterMapping(
-	vec3 sourceWorldPos, float projectionDepth, float footprint, vec2 flatSlope,
+	vec3 sourceFeetPlayerPos, float projectionDepth, float footprint, vec2 flatSlope,
 	out vec2 offsetCenter, out vec2 jacobianX, out vec2 jacobianZ
 ) {
-	vec3 shadowClipPos = projMAD(shadowProjection, transMAD(shadowModelView, sourceWorldPos));
+	vec3 shadowClipPos = FeetPlayerToShadowClipPos(sourceFeetPlayerPos);
 	vec3 shadowClipStepX = diagonal3(shadowProjection) * (mat3(shadowModelView)[0] * footprint);
 	vec3 shadowClipStepZ = diagonal3(shadowProjection) * (mat3(shadowModelView)[2] * footprint);
-	vec2 shadowCoord = (DistortShadowSpace(shadowClipPos) * 0.5 + 0.5).xy;
+	vec2 shadowUv = ShadowClipToScreenPos(shadowClipPos).xy;
 	vec2 shadowTexel = clamp(
-		shadowCoord * realShadowMapRes - 0.5,
+		shadowUv * realShadowMapRes - 0.5,
 		vec2(0.0), vec2(realShadowMapRes - 1.001)
 	);
 	ivec2 texel00 = ivec2(floor(shadowTexel));
@@ -45,10 +45,10 @@ float EvaluateWaterMapping(
 
 	float texelScale = realShadowMapRes / footprint;
 	vec2 shadowGradX = (
-		(DistortShadowSpace(shadowClipPos + shadowClipStepX) * 0.5 + 0.5).xy - shadowCoord
+		ShadowClipToScreenPos(shadowClipPos + shadowClipStepX).xy - shadowUv
 	) * texelScale;
 	vec2 shadowGradZ = (
-		(DistortShadowSpace(shadowClipPos + shadowClipStepZ) * 0.5 + 0.5).xy - shadowCoord
+		ShadowClipToScreenPos(shadowClipPos + shadowClipStepZ).xy - shadowUv
 	) * texelScale;
 	jacobianX = vec2(1.0, 0.0)
 		+ offsetTexelX * shadowGradX.x + offsetTexelY * shadowGradX.y;
@@ -58,23 +58,23 @@ float EvaluateWaterMapping(
 	return min(min(sample00.w, sample10.w), min(sample01.w, sample11.w));
 }
 
-vec3 CalculateWaterCaustics(vec3 worldPos, float waterDepth, vec3 encodedNormal) {
+vec3 CalculateWaterCaustics(vec3 feetPlayerPos, float waterDepth, vec3 encodedNormal) {
 	float projectionDepth = clamp(approxSqrt(waterDepth), 2.0, 16.0);
 	float shadowFootprint = 2.0 / realShadowMapRes * abs(shadowProjectionInverse[0].x);
 	float footprint = max(shadowFootprint, 0.05 * projectionDepth);
 
-	vec3 flatRefractDir = refract(-shadowDirWorld, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
-	vec2 flatSlope = flatRefractDir.xz * rcp(abs(flatRefractDir.y));
+	vec3 flatRefractedWorldDir = refract(-shadowDirWorld, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
+	vec2 flatSlope = flatRefractedWorldDir.xz * rcp(abs(flatRefractedWorldDir.y));
 	vec2 targetSlope = WaterRefractionSlope(encodedNormal);
-	vec2 targetPos = worldPos.xz;
+	vec2 targetPlayerXZ = feetPlayerPos.xz;
 	vec2 targetOffset = (targetSlope - flatSlope) * projectionDepth;
-	vec2 sourcePos = targetPos - targetOffset;
-	vec3 sourceWorldPos = worldPos;
-	sourceWorldPos.xz = sourcePos;
+	vec2 sourcePlayerXZ = targetPlayerXZ - targetOffset;
+	vec3 sourceFeetPlayerPos = feetPlayerPos;
+	sourceFeetPlayerPos.xz = sourcePlayerXZ;
 
 	vec2 offsetCenter, jacobianX, jacobianZ;
 	float validMask = EvaluateWaterMapping(
-		sourceWorldPos, projectionDepth, footprint, flatSlope,
+		sourceFeetPlayerPos, projectionDepth, footprint, flatSlope,
 		offsetCenter, jacobianX, jacobianZ
 	);
 
@@ -83,22 +83,22 @@ vec3 CalculateWaterCaustics(vec3 worldPos, float waterDepth, vec3 encodedNormal)
 	if (validMask < EPS) return transmittance;
 
 	float jacobianDet = jacobianX.x * jacobianZ.y - jacobianZ.x * jacobianX.y;
-	vec2 mappingError = sourcePos + offsetCenter - targetPos;
+	vec2 mappingError = sourcePlayerXZ + offsetCenter - targetPlayerXZ;
 	vec2 correction = vec2(
 		jacobianZ.y * mappingError.x - jacobianZ.x * mappingError.y,
 		jacobianX.x * mappingError.y - jacobianX.y * mappingError.x
 	) * (signI(jacobianDet) / maxEps(abs(jacobianDet)));
 	correction *= saturate(4.0 * footprint * inversesqrt(maxEps(sdot(correction))));
 
-	sourcePos -= correction;
-	sourceWorldPos.xz = sourcePos;
+	sourcePlayerXZ -= correction;
+	sourceFeetPlayerPos.xz = sourcePlayerXZ;
 	validMask *= EvaluateWaterMapping(
-		sourceWorldPos, projectionDepth, footprint, flatSlope,
+		sourceFeetPlayerPos, projectionDepth, footprint, flatSlope,
 		offsetCenter, jacobianX, jacobianZ
 	);
 
 	jacobianDet = jacobianX.x * jacobianZ.y - jacobianZ.x * jacobianX.y;
-	mappingError = sourcePos + offsetCenter - targetPos;
+	mappingError = sourcePlayerXZ + offsetCenter - targetPlayerXZ;
 
 	float mappingValidity = exp2(-sdot(mappingError) / (32.0 * footprint * footprint));
 	float compression = rcp(max(abs(jacobianDet), 0.1));

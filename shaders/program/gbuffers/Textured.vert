@@ -15,7 +15,7 @@
 
 //======// Output //==============================================================================//
 
-out vec3 worldPos;
+out vec3 feetPlayerPos;
 
 out vec4 vertColor;
 out vec2 texCoord;
@@ -23,10 +23,7 @@ out vec2 lightmap;
 
 //======// Uniform //=============================================================================//
 
-uniform mat4 gbufferModelViewInverse;
-
-uniform vec2 taaJitter;
-uniform vec2 renderScale;
+#include "/lib/universal/VertexTransform.glsl"
 
 //======// Main //================================================================================//
 void main() {
@@ -39,14 +36,5 @@ void main() {
 
 	vertColor = gl_Color;
 
-	vec3 viewPos = transMAD(gl_ModelViewMatrix, gl_Vertex.xyz);
-	worldPos = transMAD(gbufferModelViewInverse, viewPos);
-
-    gl_Position = project(gl_ProjectionMatrix, viewPos);
-    #ifdef SHOULD_APPLY_JITTER
-        gl_Position.xy += taaJitter * gl_Position.w;
-    #endif
-    #if (RENDER_SCALE_1000X != 1000) || SR_ENABLE
-        gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0) * gl_Position.w;
-    #endif
+	gl_Position = ModelToClipPos(gl_Vertex.xyz, feetPlayerPos);
 }

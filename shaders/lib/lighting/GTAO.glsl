@@ -11,37 +11,27 @@
 
 //================================================================================================//
 
-void SampleHorizonCos(vec2 coord, vec2 offset, vec3 viewPos, vec3 viewDir, vec2 falloff, inout float cHorizonCos) {
-	vec2 sTexCoord = coord + offset;
-	float sDepth = loadDepth0(uvToTexelScaled(sTexCoord));
-	if (sDepth < 0.56) return;
+void SampleHorizonCos(vec2 screenUv, vec2 offset, vec3 viewPos, vec3 toEyeViewDir, vec2 falloff, inout float cHorizonCos) {
+	vec2 sampleUv = screenUv + offset;
+	SceneDepth depth = FetchSceneDepth(uvToTexelScaled(sampleUv));
+	if (IsHandDepth(depth)) return;
 
-	#if defined LOD_MOD
-		vec3 sHorizonV;
-		if (sDepth > 1.0 - EPS) {
-			sDepth = loadDepth0Lod(uvToTexelScaled(sTexCoord));
-			sHorizonV = ScreenToViewPosLod(vec3(sTexCoord, sDepth)) - viewPos;
-		} else {
-			sHorizonV = ScreenToViewPos(vec3(sTexCoord, sDepth)) - viewPos;
-		}
-	#else
-		vec3 sHorizonV = ScreenToViewPos(vec3(sTexCoord, sDepth)) - viewPos;
-	#endif
+	vec3 viewOffset = ScreenToViewPos(sampleUv, depth) - viewPos;
 
-	float sLenV = sdot(sHorizonV);
-	float sNormV = inversesqrt(sLenV);
+	float offsetLengthSq = sdot(viewOffset);
+	float invOffsetLength = inversesqrt(offsetLengthSq);
 
-	float sHorizonCos = dot(sHorizonV, viewDir) * sNormV;
-	sHorizonCos = mix(sHorizonCos, cHorizonCos, linearstep(falloff.x, falloff.y, sLenV));
-	cHorizonCos = max(sHorizonCos, cHorizonCos);
+	float sampleHorizonCos = dot(viewOffset, toEyeViewDir) * invOffsetLength;
+	sampleHorizonCos = mix(sampleHorizonCos, cHorizonCos, linearstep(falloff.x, falloff.y, offsetLengthSq));
+	cHorizonCos = max(sampleHorizonCos, cHorizonCos);
 }
 
-float CalculateGTAO(vec2 coord, vec3 viewPos, vec3 normal, vec2 dither) {
+float CalculateGTAO(vec2 screenUv, vec3 viewPos, vec3 viewNormal, vec2 dither) {
 	float viewDistance = sdot(viewPos);
 	float norm = inversesqrt(viewDistance);
 	viewDistance *= norm;
 
-	vec3 viewDir = viewPos * -norm;
+	vec3 toEyeViewDir = viewPos * -norm;
 
 	const int sliceCount = GTAO_SLICES;
 	const float rSliceCount = 1.0 / float(sliceCount);
@@ -58,27 +48,27 @@ float CalculateGTAO(vec2 coord, vec3 viewPos, vec3 normal, vec2 dither) {
 	for (uint slice = 0u; slice < sliceCount; ++slice) {
 		float slicePhi = (float(slice) + dither.x) * (PI * rSliceCount);
 
-		vec3 directionV = vec3(cos(slicePhi), sin(slicePhi), 0.0);
-		vec3 orthoDirectionV = directionV - dot(directionV, viewDir) * viewDir;
-		vec3 axisV = cross(directionV, viewDir);
-		vec3 projNormalV = normal - axisV * dot(normal, axisV);
+		vec3 sliceViewDir = vec3(cos(slicePhi), sin(slicePhi), 0.0);
+		vec3 orthoViewDir = sliceViewDir - dot(sliceViewDir, toEyeViewDir) * toEyeViewDir;
+		vec3 viewAxis = cross(sliceViewDir, toEyeViewDir);
+		vec3 projectedViewNormal = viewNormal - viewAxis * dot(viewNormal, viewAxis);
 
-		float lenV = sdot(projNormalV);
+		float lenV = sdot(projectedViewNormal);
 		float normV = inversesqrt(lenV);
 		lenV *= normV;
 
-		float sgnN = signI(dot(orthoDirectionV, projNormalV));
-		float cosN = saturate(dot(projNormalV, viewDir) * normV);
+		float sgnN = signI(dot(orthoViewDir, projectedViewNormal));
+		float cosN = saturate(dot(projectedViewNormal, toEyeViewDir) * normV);
 		float n = sgnN * fastAcos(cosN);
 
 		vec2 cHorizonCos = vec2(-1.0);
 
 		for (uint samp = 0u; samp < sampleCount; ++samp) {
-			vec2 stepDir = directionV.xy * sRadius;
+			vec2 stepDir = sliceViewDir.xy * sRadius;
 			vec2 offset = (float(samp) + dither.y) * stepDir;
 
-			SampleHorizonCos(coord, offset, viewPos, viewDir, falloff, cHorizonCos.x);
-			SampleHorizonCos(coord,-offset, viewPos, viewDir, falloff, cHorizonCos.y);
+			SampleHorizonCos(screenUv, offset, viewPos, toEyeViewDir, falloff, cHorizonCos.x);
+			SampleHorizonCos(screenUv,-offset, viewPos, toEyeViewDir, falloff, cHorizonCos.y);
 		}
 
 		vec2 h = n + clamp(vec2(fastAcos(cHorizonCos.x), -fastAcos(cHorizonCos.y)) - n, -hPI, hPI);
