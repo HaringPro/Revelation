@@ -1,7 +1,7 @@
 <h1 align="center">Revelation</h1>
 
 <p align="center">
-  基于物理渲染的 Minecraft 光影包，在营造丰富氛围与视觉效果的同时，保持良好的性能表现。
+  基于物理渲染的 Minecraft 光影包，兼顾沉浸感与流畅度。
 </p>
 
 <p align="center">
@@ -12,9 +12,9 @@
 
 ## 兼容性
 
-- 支持 OpenGL 4.0 或更高版本的显卡及图形驱动。
-- [Iris](https://modrinth.com/mod/iris) 1.7.0 或更高版本。
-- **不支持** OptiFine。
+- 显卡与驱动均需支持 OpenGL 4.0 或更高版本
+- [Iris](https://modrinth.com/mod/iris) 1.7.0 或更高版本
+- **不支持 OptiFine**
 
 ### 模组适配
 
@@ -26,11 +26,14 @@
 
 ## 致谢
 
-- [Yong-Xin Mo](https://github.com/moyongxin) - 代码贡献与技术指导。
-- [GeForceLegend](https://github.com/GeForceLegend) - 代码贡献与调试。
-- [FactoriZation](https://github.com/FactoriZation000) - 开发协助与 AMD 显卡测试。
-- [NASA Scientific Visualization Studio](https://svs.gsfc.nasa.gov) - 星空图与月球图像素材。
+- [Yong-Xin Mo](https://github.com/moyongxin) — 代码贡献与技术指导
+- [GeForceLegend](https://github.com/GeForceLegend) — 代码贡献与调试
+- [FactoriZation](https://github.com/FactoriZation000) — 协助开发与测试
+- [NASA Scientific Visualization Studio](https://svs.gsfc.nasa.gov) — 星图与月球影像
+- [X187J3X1](https://github.com/187J3X1-114514) — 渲染缩放与超分辨率模组适配
+- [rrtt217](https://github.com/rrtt217) — HDR 模组适配与调试
+- [Luna](https://github.com/Luna5ama) — 性能分析工具
 
 ## 许可证
 
-Revelation 基于 [Apache License 2.0](./LICENSE) 授权。
+Revelation 采用 [Apache 2.0 许可证](./LICENSE)。
