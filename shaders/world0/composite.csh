@@ -2,4 +2,4 @@
 
 #define DIMENSION_OVERWORLD
 
-#include "/program/VolumetricFog.frag"
+#include "/program/VolumetricFog.comp"

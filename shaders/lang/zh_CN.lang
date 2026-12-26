@@ -175,12 +175,15 @@ option.COLORED_VOLUMETRIC_FOG=彩色阴影
 option.COLORED_VOLUMETRIC_FOG.comment=体积雾步进时检测染色玻璃等半透明方块的彩色阴影，将透射颜色混入散射光，产生彩色光束效果。
 
 option.UW_VOLUMETRIC_FOG=水下体积雾
+option.UW_VOLUMETRIC_FOG.comment=沿水中光路采样阴影和焦散，从岸上和水下都能看到光束。关闭后仍保留吸收和散射。
 option.UW_VF_MAX_SAMPLES=水下体积雾最大采样数
+option.UW_VF_MAX_SAMPLES.comment=限制每条水中光路的阴影采样数。浅水和衰减快的水体会自动减少采样。
 
 option.BORDER_FOG=边界雾
 option.BORDER_FOG_FALLOFF=边界雾衰减
 
 option.PER_BIOME_FOG=群系雾
+option.PER_BIOME_FOG.comment=根据相机所在群系调整空气雾和水体浑浊度。降雨时，河流和沼泽中的水会变得更浑浊。
 option.LAVA_FOG=岩浆雾
 option.POWDERED_SNOW_FOG=细雪雾
 option.BLINDNESS_DARKNESS_FOG=失明&黑暗雾
@@ -345,9 +348,9 @@ option.REFRACTION_SAMPLES=折射采样数
 # Transparent
 option.WATER_PARALLAX=水体视差
 option.WATER_CAUSTICS=水体焦散
+option.WATER_CAUSTICS.comment=水波会使光线聚散，在水底形成光纹。开启水下体积雾后，水中的光束也会随波纹变化。
 option.WATER_WAVE_HEIGHT=水波高度
 option.WATER_WAVE_SPEED=水波速度
-option.WATER_FOG_DENSITY=水雾密度
 option.WATER_IOR=水体折射率
 option.WATER_PARALLAX_SAMPLES=水体视差采样数
 

@@ -16,7 +16,7 @@
 //======// Output //==============================================================================//
 
 out vec2 texCoord;
-out vec3 vectorData; // World position in water, vertColor in other materials
+out vec3 vectorData; // Wave coordinates and face index for water, vertex tint otherwise
 
 flat out uint materialID;
 
@@ -34,6 +34,12 @@ in vec2 mc_midTexCoord;
 #include "/lib/universal/Transform.glsl"
 #include "/lib/lighting/shadow/Common.glsl"
 #include "/lib/surface/Foliage.glsl"
+
+// Use the actual wave plane even on the vertical walls of a water volume.
+vec3 WaterShadowPosition(vec3 p, vec3 face) {
+	if (face.y > 0.5) return vec3(p.xz, 0.0);
+	return face.x > face.z ? vec3(p.yz, 1.0) : vec3(p.xy, 2.0);
+}
 
 //======// Main //================================================================================//
 void main() {
@@ -55,7 +61,9 @@ void main() {
 
 	materialID = DecodeMaterialID(int(mc_Entity.x));
 	if (materialID == MAT_WATER) {
-		vectorData = FeetPlayerToWorldPos(transMAD(shadowModelViewInverse, shadowViewPos));
+		vec3 world = FeetPlayerToWorldPos(transMAD(shadowModelViewInverse, shadowViewPos));
+		vec3 face = abs(mat3(shadowModelViewInverse) * (gl_NormalMatrix * gl_Normal));
+		vectorData = WaterShadowPosition(world, face);
 	} else {
 		vectorData = gl_Color.rgb;
 	}

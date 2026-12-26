@@ -11,7 +11,6 @@
 uniform sampler2DShadow shadowtex1;
 uniform sampler2D shadowtex0;
 uniform sampler2D shadowcolor0;
-uniform sampler2D shadowcolor1;
 
 #include "Caustic.glsl"
 
@@ -24,7 +23,7 @@ float BlockerSearch(vec3 shadowScreenPos, float dither, float searchScale) {
 		vec2 offset = sampleVogelDisk(i, PCSS_SEARCH_SAMPLES, dither);
 		vec2 sampleUv = fma(offset, searchRadius, shadowScreenPos.xy);
 
-		float sampleDepth = texelFetch(shadowtex0, ivec2(sampleUv * realShadowMapRes), 0).x;
+		float sampleDepth = texelFetch(shadowtex0, ShadowUvToTexel(sampleUv), 0).x;
 		blockerDepth += saturate(shadowScreenPos.z - sampleDepth);
 	}
 
@@ -33,7 +32,8 @@ float BlockerSearch(vec3 shadowScreenPos, float dither, float searchScale) {
 }
 
 vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 feetPlayerPos, float dither, float blockerDepth, float distortionFactor) {
-	blockerDepth *= mix(sunAngularRadius, moonAngularRadius, step(0.5, sunAngle));
+	float lightRadius = mix(sunAngularRadius, moonAngularRadius, step(0.5, sunAngle));
+	blockerDepth *= lightRadius;
 
 	const float minRadius = 0.015;
 	float sharpenFactor = saturate(blockerDepth * rcp(minRadius));
@@ -42,9 +42,10 @@ vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 feetPlayerPos, float dith
 	vec2 penumbraRadius = blockerDepth * distortionFactor * diagonal2(shadowProjection);
 
 	float shadow = 0.0;
-	vec3 color = vec3(0.0);
-	vec4 waterData = vec4(0.0); // (encoded normal, count)
-	float waterDepth = 0.0;
+	#ifdef COLORED_SHADOWS
+		vec3 color = vec3(0.0);
+		vec3 water = vec3(0.0); // Sum of surface depth, encoded divergence and sample count
+	#endif
 
 	for (uint i = 0u; i < PCSS_FILTER_SAMPLES; ++i) {
 		vec2 offset = sampleVogelDisk(i, PCSS_FILTER_SAMPLES, dither);
@@ -53,24 +54,22 @@ vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 feetPlayerPos, float dith
 		float sampleDepth1 = texture(shadowtex1, vec3(sampleUv, shadowScreenPos.z)).x;
 		shadow += sampleDepth1;
 
-	#ifdef COLORED_SHADOWS
-		if (floatBitsToUint(sampleDepth1) > 0u) {
-			ivec2 sampleTexel = ivec2(sampleUv * realShadowMapRes);
+		#ifdef COLORED_SHADOWS
+			if (floatBitsToUint(sampleDepth1) == 0u) continue;
+			ivec2 sampleTexel = ShadowUvToTexel(sampleUv);
 			float sampleDepth0 = texelFetch(shadowtex0, sampleTexel, 0).x;
+			if (shadowScreenPos.z <= sampleDepth0) {
+				color += 1.0;
+				continue;
+			}
 
-            if (shadowScreenPos.z > sampleDepth0) {
-				vec4 waterSample = texelFetch(shadowcolor1, sampleTexel, 0);
-				if (waterSample.w > 0.5) {
-					waterData += vec4(waterSample.xyz, 1.0);
-					waterDepth += sampleDepth0 - shadowScreenPos.z;
-                } else {
-                    color += cube(texelFetch(shadowcolor0, sampleTexel, 0).rgb);
-                }
-            } else {
-                color += 1.0;
-            }
-        }
-	#endif
+			vec4 data = texelFetch(shadowcolor0, sampleTexel, 0);
+			if (IsWaterShadow(data.a)) {
+				water += vec3(sampleDepth0, data.b, 1.0);
+			} else {
+				color += cube(data.rgb);
+			}
+		#endif
 	}
 
 	// Early out if shadowed
@@ -78,21 +77,13 @@ vec3 PercentageCloserFilter(vec3 shadowScreenPos, vec3 feetPlayerPos, float dith
 
 	const float rSteps = 1.0 / float(PCSS_FILTER_SAMPLES);
 	shadow *= rSteps;
-	color *= rSteps;
-
-	#ifndef COLORED_SHADOWS
-		color = vec3(1.0);
-	#endif
-
-	#ifdef WATER_CAUSTICS
-		if (waterData.w > 0.0) {
-			float rWaterSamples = rcp(waterData.w);
-			waterData.xyz *= rWaterSamples;
-
-			waterDepth *= rWaterSamples * shadowProjectionInverse[2].z * 10.0;
-			vec3 caustics = CalculateWaterCaustics(feetPlayerPos, waterDepth, waterData.xyz);
-			color = mix(color, caustics, waterData.w * rSteps);
+	#ifdef COLORED_SHADOWS
+		if (water.z > 0.0) {
+			color += WaterShadowTransmission(feetPlayerPos, water.xy / water.z, lightRadius) * water.z;
 		}
+		color *= rSteps;
+	#else
+		vec3 color = vec3(1.0);
 	#endif
 
 	// Sharpen the near shadow

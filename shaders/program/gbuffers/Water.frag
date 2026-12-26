@@ -12,6 +12,7 @@
 //======// Utility //=============================================================================//
 
 #include "/lib/Utility.glsl"
+#include "/lib/water/Interface.glsl"
 
 //======// Output //==============================================================================//
 
@@ -45,7 +46,6 @@ in vec3 feetPlayerPos;
 //======// Function //============================================================================//
 
 #include "/lib/universal/Transform.glsl"
-#include "/lib/universal/Fetch.glsl"
 #include "/lib/universal/Random.glsl"
 
 #define PHYSICS_OCEAN_SUPPORT
@@ -93,7 +93,6 @@ void main() {
     #endif
 
 	if (materialID == MAT_WATER) { // water
-		ivec2 texelPos = ivec2(gl_FragCoord.xy);
 		#ifdef PHYSICS_OCEAN
 			WavePixelData wave = physics_wavePixel(physics_localPosition.xz, physics_localWaviness, physics_iterationsNormal, physics_gameTime);
 
@@ -111,15 +110,8 @@ void main() {
 			}
 		#endif
 
-		vec2 screenUv = gl_FragCoord.xy * scaledTexelSize;
-		vec3 backViewPos = ScreenToViewPos(screenUv, FetchOpaqueDepth(texelPos));
-		vec3 backFeetPlayerPos = ViewToFeetPlayerPos(backViewPos);
-
-		vec2 encodedNormal = OctEncodeSnorm(worldNormal);
-		normalOut.zw = encodedNormal;
-
-        float waterDepth = distance(feetPlayerPos, backFeetPlayerPos) * rcp255;
-		waterOut = vec4(waterDepth, Pack2x8(encodedNormal * 0.5 + 0.5), 0.0, 1.0);
+		normalOut.zw = OctEncodeSnorm(worldNormal);
+		waterOut = PackWaterInterface(1.0 / gl_FragCoord.w, normalOut.zw, lightmap.y);
 	} else {
 		albedoOut = textureGrad(tex, texCoord, deltaUv1, deltaUv2) * vertColor;
 

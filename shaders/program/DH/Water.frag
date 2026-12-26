@@ -14,6 +14,7 @@
 //======// Utility //=============================================================================//
 
 #include "/lib/Utility.glsl"
+#include "/lib/water/Interface.glsl"
 
 //======// Output //==============================================================================//
 
@@ -80,16 +81,8 @@ void main() {
 			vec3 worldNormal = CalculateWaterWorldNormal(worldPos, worldDir, tbnMatrix);
 		#endif
 
-		vec2 screenUv = gl_FragCoord.xy * scaledTexelSize;
-		SceneDepth backDepth = SceneDepth(texelFetch(lodDepthTex1, texelPos, 0).x, true);
-		vec3 backViewPos = ScreenToViewPos(screenUv, backDepth);
-		vec3 backFeetPlayerPos = ViewToFeetPlayerPos(backViewPos);
-
-		vec2 encodedNormal = OctEncodeSnorm(worldNormal);
-		normalOut.zw = encodedNormal;
-
-        float waterDepth = distance(feetPlayerPos, backFeetPlayerPos) * rcp255;
-		waterOut = vec4(waterDepth, Pack2x8(encodedNormal * 0.5 + 0.5), 0.0, 1.0);
+		normalOut.zw = OctEncodeSnorm(worldNormal);
+		waterOut = PackWaterInterface(1.0 / gl_FragCoord.w, normalOut.zw, lightmap.y);
 	} else {
 		normalOut.zw = normalOut.xy;
         albedoOut = vertColor;

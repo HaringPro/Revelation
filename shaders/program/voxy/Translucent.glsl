@@ -2,6 +2,7 @@
 #define INCLUDE_LIB_UTILITY_COMPAT
 
 #include "/lib/Utility.glsl"
+#include "/lib/water/Interface.glsl"
 #include "/lib/water/WaterWave.glsl"
 
 layout(location = 0) out vec4 albedoOut;
@@ -62,15 +63,8 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 		vec3 worldPos = feetPlayerPos + cameraPosition;
 		vec3 worldNormal = CalculateWaterWorldNormal(worldPos, worldDir, tbnMatrix);
 
-		vec2 encodedWaterNormal = OctEncodeSnorm(worldNormal);
-		normalOut.zw = encodedWaterNormal;
-
-		float backScreenDepth = texelFetch(vxDepthTexOpaque, texelPos, 0).x;
-		vec3 backViewPos = ScreenToViewPos(vec3(screenUv, backScreenDepth), vxProjInv, NO_JITTER);
-		vec3 backFeetPlayerPos = transMAD(gbufferModelViewInverse, backViewPos);
-
-		float waterDepth = distance(feetPlayerPos, backFeetPlayerPos);
-		waterOut = vec4(waterDepth * rcp255, Pack2x8(encodedWaterNormal * 0.5 + 0.5), 0.0, 1.0);
+		normalOut.zw = OctEncodeSnorm(worldNormal);
+		waterOut = PackWaterInterface(-viewPos.z, normalOut.zw, lightmap.y);
 	} else {
 		albedoOut = baseColor;
 	}

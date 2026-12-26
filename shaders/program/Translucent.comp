@@ -6,7 +6,7 @@
 	Copyright (C) 2026 HaringPro
 	Apache License 2.0
 
-	Pass: Compute translucent lighting & water fog
+	Pass: Compute translucent lighting and interface transmission
 
 --------------------------------------------------------------------------------
 */
@@ -24,8 +24,7 @@ const vec2 workGroupsRender = vec2(RENDER_SCALE, RENDER_SCALE);
 
 //======// Uniform //=============================================================================//
 
-writeonly uniform image2D colorimg0; // Scene data
-writeonly uniform image2D colorimg3; // Lighting output
+writeonly uniform image2D colorimg3; // Translucent lighting
 
 #include "/lib/universal/Uniform.glsl"
 
@@ -42,14 +41,6 @@ writeonly uniform image2D colorimg3; // Lighting output
 #include "/lib/atmosphere/Common.glsl"
 #include "/lib/atmosphere/clouds/Common.glsl"
 
-#if defined DIMENSION_NETHER
-#include "/lib/atmosphere/NetherFog.glsl"
-#else
-#include "/lib/atmosphere/AtmosphericFog.glsl"
-#endif
-
-#include "/lib/water/WaterFog.glsl"
-
 #include "/lib/surface/Material.glsl"
 #if defined RAIN_PUDDLES && defined DIMENSION_OVERWORLD
 	#include "/lib/surface/RainPuddle.glsl"
@@ -62,8 +53,9 @@ writeonly uniform image2D colorimg3; // Lighting output
 #endif
 
 #include "/lib/lighting/SSRT.glsl"
+#include "/lib/water/WaterFog.glsl"
 
-vec4 CalculateSpecularReflections(vec3 viewPos, vec3 worldNormal, vec3 worldDir, float dither, float skylight, bool waterSurface, float puddleCoverage) {
+vec4 CalculateSpecularReflections(vec3 viewPos, vec3 worldNormal, vec3 worldDir, float dither, float skylight, bool waterMask, float puddleCoverage) {
 	float NdotV = abs(dot(worldNormal, worldDir));
 	vec3 reflectedWorldDir = worldDir + worldNormal * NdotV * 2.0;
 
@@ -73,38 +65,45 @@ vec4 CalculateSpecularReflections(vec3 viewPos, vec3 worldNormal, vec3 worldDir,
 	if (skylight > EPS && isEyeInWater == 0) {
 		vec3 skyRadiance = textureBicubic(skyEnvMapTex, ProjectSkyMap(reflectedWorldDir)).rgb;
 		reflection = skyRadiance * smoothstep(0.3, 0.7, skylight);
+	} else if (waterMask && isEyeInWater == 1) {
+		reflection = WaterReflectionRadiance(ViewToFeetPlayerPos(viewPos), reflectedWorldDir, skylight);
 	}
 
 	viewPos += WorldToViewDir(worldNormal) * saturate(length(viewPos) * 3e-4);
 
-    vec3 hitScreenPos;
+	vec3 hitScreenPos;
 	if (ScreenSpaceRaytrace(viewPos, WorldToViewDir(reflectedWorldDir), dither, SSRT_MAX_SAMPLES, hitScreenPos)) {
 		float edgeFade = hitScreenPos.x * hitScreenPos.y * oms(hitScreenPos.x) * oms(hitScreenPos.y);
 		edgeFade *= 1e2 + cube(saturate(1.0 - gbufferModelViewInverse[2].y)) * 2e3;
 		reflection += (texture(colortex4, scaleScreenUv(hitScreenPos.xy)).rgb - reflection) * saturate(edgeFade);
 	}
 
-	float ior = waterSurface ? isEyeInWater == 1 ? 1.0 / WATER_IOR : WATER_IOR : GLASS_IOR;
-	float fresnel = FresnelDielectricN(NdotV, ior);
+	float ior = waterMask ? isEyeInWater == 1 ? 1.0 / WATER_IOR : WATER_IOR : GLASS_IOR;
+	float fresnel = waterMask ? WaterFresnel(NdotV, ior) : FresnelDielectricN(NdotV, ior);
 	if (puddleCoverage > 0.0) {
 		fresnel = mix(fresnel, FresnelDielectricN(NdotV, WATER_IOR), puddleCoverage);
 	}
 
-	return vec4(reflection * fresnel, 1.0 - fresnel);
+	// Radiance / IOR² is invariant across the interface. The two factors cancel for glass.
+	float transmission = (1.0 - fresnel) / (waterMask ? sqr(ior) : 1.0);
+	return vec4(reflection * fresnel, transmission);
 }
 
 //======// Main //================================================================================//
 void main() {
 	ivec2 texelPos = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(texelPos, ivec2(scaledViewSize)))) return;
+	if (any(greaterThanEqual(texelPos, ivec2(scaledViewSize)))) return;
 
 	uvec2 materialPack = loadMaterialPack(texelPos).xy;
 
 	uint materialID = materialPack.y;
 	bool notParticle = materialID != MAT_TRANSLUCENT_PARTICLE;
 
+	// Water depth can survive behind glass. Only the front material sets the surface IOR.
+	bool waterMask = materialID == MAT_WATER;
+
 	// Skip opaque fragments
-	if (materialID != MAT_GLASS && materialID != MAT_WATER && materialID != MAT_NETHER_PORTAL && notParticle) return;
+	if (materialID != MAT_GLASS && materialID != MAT_NETHER_PORTAL && !waterMask && notParticle) return;
 
 	vec2 screenUv = texelToUvScaled(texelPos);
 	SceneDepth depth = CorrectHandDepth(FetchSceneDepth(texelPos));
@@ -116,70 +115,20 @@ void main() {
 	vec3 worldDir = eyePlayerPos * invViewDistance;
 	vec3 feetPlayerPos = EyePlayerToFeetPlayerPos(eyePlayerPos);
 
-	// Water depth can survive behind glass. Only the front material sets the surface IOR.
-	bool waterSurface = materialID == MAT_WATER;
-
 	vec2 lightmap = Unpack2x8U(materialPack.x);
 	float dither = BlueNoise(texelPos, frameCounter + 4);
-	vec3 f0 = vec3(F0FromIOR(waterSurface ? WATER_IOR : GLASS_IOR));
+	vec3 f0 = vec3(F0FromIOR(waterMask ? WATER_IOR : GLASS_IOR));
 
-	if (isEyeInWater == 0) {
-		vec3 sceneOut = loadSceneMain(texelPos);
+    vec3 worldGeoNormal, worldNormal;
+    FetchWorldNormals(texelPos, worldGeoNormal, worldNormal);
 
-		// Front to back fog
-		vec3 backViewPos = ScreenToViewPos(screenUv, FetchOpaqueDepth(texelPos));
-		vec3 backFeetPlayerPos = ViewToFeetPlayerPos(backViewPos);
-        #if defined DIMENSION_NETHER
-			mat2x3 volFogData = RaymarchNetherFog(feetPlayerPos, backFeetPlayerPos, dither, 16);
-			sceneOut = ApplyFog(sceneOut, volFogData);
-	    #elif defined VOLUMETRIC_FOG
-			mat2x3 volFogData = RaymarchAtmosphericFog(feetPlayerPos, backFeetPlayerPos, dither, VF_MAX_SAMPLES >> 1);
-			sceneOut = ApplyFog(sceneOut, volFogData);
-		#else
-			vec3 fogRay = backFeetPlayerPos - feetPlayerPos;
-
-			float rayLengthSquared = sdot(fogRay);
-			float rayLengthInverse = inversesqrt(maxEps(rayLengthSquared));
-			float rayLength = min(rayLengthSquared * rayLengthInverse, lodRenderDist);
-			fogRay *= rayLengthInverse;
-
-			float startHeight = eyeAltitude + feetPlayerPos.y - VF_HEIGHT;
-
-			ExponentialHeightFog(
-				global.directIlluminance * eyeSkylightSmooth,
-				global.skyUpIlluminance * eyeSkylightSmooth,
-				rayLength,
-				startHeight,
-				startHeight + rayLength * fogRay.y,
-				dot(shadowDirWorld, fogRay),
-				sceneOut
-			);
-		#endif
-
-		// Water fog
-		float waterDepth = texelFetch(colortex12, texelPos, 0).x;
-		if (waterDepth > 0.0) {
-			mat2x3 waterFog = AnalyticWaterFog(lightmap.y, waterDepth * 255.0, dot(shadowDirWorld, worldDir));
-			sceneOut = ApplyFog(sceneOut, waterFog);
-		}
-
-		imageStore(colorimg0, texelPos, vec4(sceneOut, 0.0));
-	}
-
-	//============================================================================================//
-
-	// Translucent lighting
-	vec4 lightingOut = vec4(0.0, 0.0, 0.0, 1.0);
-
-	vec3 worldGeoNormal, worldNormal;
-	FetchWorldNormals(texelPos, worldGeoNormal, worldNormal);
-
+    vec4 lightingOut = vec4(0.0, 0.0, 0.0, 1.0);
 	float NdotL = 1.0;
 
 	if (notParticle) {
 		float puddleCoverage = 0.0;
 		#if defined RAIN_PUDDLES && defined DIMENSION_OVERWORLD
-			// Keep the original G-buffer normal for glass refraction in IntegrateScene.
+			// Only the reflection sees the wet surface normal.
 			if (materialID == MAT_GLASS && wetnessCustom > EPS && lightmap.y > 0.8) {
 				RainSurface rain = EvaluateRainSurface(feetPlayerPos, worldNormal, worldGeoNormal, lightmap.y);
 				worldNormal = rain.worldNormal;
@@ -189,7 +138,7 @@ void main() {
 		#endif
 
 		// Specular indirect
-		lightingOut = CalculateSpecularReflections(viewPos, worldNormal, worldDir, dither, lightmap.y, waterSurface, puddleCoverage);
+		lightingOut = CalculateSpecularReflections(viewPos, worldNormal, worldDir, dither, lightmap.y, waterMask, puddleCoverage);
 
 		NdotL = dot(worldNormal, shadowDirWorld);
 	} else {
@@ -248,5 +197,5 @@ void main() {
         lightingOut.rgb += notParticle ? specular : diffuse;
     #endif
 
-	imageStore(colorimg3, texelPos, lightingOut);
+    imageStore(colorimg3, texelPos, min(lightingOut, FP16_MAX));
 }

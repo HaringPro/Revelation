@@ -1,0 +1,225 @@
+/*
+--------------------------------------------------------------------------------
+
+	Revelation Shaders
+
+	Copyright (C) 2026 HaringPro
+	Apache License 2.0
+
+	Pass: Compute and accumulate volumetric fog
+
+--------------------------------------------------------------------------------
+*/
+
+#define PASS_VOLUMETRIC_FOG
+
+//======// Utility //=============================================================================//
+
+#include "/lib/Utility.glsl"
+
+//======// Output //==============================================================================//
+
+layout(local_size_x = 8, local_size_y = 16) in;
+const vec2 workGroupsRender = vec2(RENDER_SCALE_HALF, RENDER_SCALE_HALF);
+
+layout(rgba32ui) writeonly uniform uimage2D fogHistoryImg;
+
+//======// Uniform //=============================================================================//
+
+uniform sampler2DShadow shadowtex1;
+uniform sampler2D shadowtex0;
+uniform sampler2D shadowcolor0;
+
+#include "/lib/universal/Uniform.glsl"
+
+//======// SSBO //================================================================================//
+
+#include "/lib/universal/SSBO.glsl"
+
+//======// Function //============================================================================//
+
+#include "/lib/universal/Transform.glsl"
+#include "/lib/universal/Fetch.glsl"
+#include "/lib/universal/Random.glsl"
+
+#include "/lib/lighting/shadow/Common.glsl"
+
+#include "/lib/atmosphere/Common.glsl"
+#include "/lib/atmosphere/FogHistory.glsl"
+
+#if defined DIMENSION_NETHER
+#include "/lib/atmosphere/NetherFog.glsl"
+#else
+#include "/lib/atmosphere/AtmosphericFog.glsl"
+#endif
+
+#include "/lib/water/WaterFog.glsl"
+
+//================================================================================================//
+
+shared vec4 fogSignal[gl_WorkGroupSize.x * gl_WorkGroupSize.y];
+
+struct ReprojectedFog {
+    mat2x3 fog;
+    float frames;
+    float noise;
+    float coverage;
+    float contrast;
+};
+
+// Reproject the scattering centroid, but validate depth at the ray endpoint.
+bool ReprojectFog(
+    vec3 feetPlayerPos, SceneDepth depth, float rayFraction, uint waterTag, out ReprojectedFog history
+) {
+    if (frameCounter == 0 || historyReset) return false;
+
+    vec3 delta = IsHandDepth(depth) ? vec3(0.0) : cameraMovement;
+    vec3 previousEnd = transMAD(gbufferPreviousModelView, feetPlayerPos + delta);
+    vec3 previousEye = transMAD(gbufferPreviousModelView, gbufferModelViewInverse[3].xyz + delta);
+    vec3 anchor = mix(previousEye, previousEnd, rayFraction);
+    if (max(anchor.z, previousEnd.z) > -EPS) return false;
+
+    mat4 projection = depth.isLod ? lodPrevProjection : gbufferPreviousProjection;
+    vec2 previousUv = ViewToScreenPos(anchor, projection, NO_JITTER).xy;
+    if (saturate(previousUv) != previousUv) return false;
+
+    // Half-resolution rays are centered on the unjittered full-resolution grid.
+    vec2 coord = previousUv * (0.5 * scaledViewSize) - 0.5;
+    ivec2 base = ivec2(floor(coord));
+    vec4 weights = bilinear(coord - vec2(base));
+    float expectedPath = FogPathLength(length(previousEnd));
+    float invTolerance = 12.0 / maxEps(expectedPath);
+
+    mat2x3 sum = mat2x3(0.0);
+    vec2 stats = vec2(0.0);
+    float coverage = 0.0;
+    float secondMoment = 0.0;
+    for (uint i = 0u; i < 4u; ++i) {
+        uvec4 data = FetchFog(base + offset2x2[i], frameCounter - 1);
+        float error = (FogHistoryPath(data) - expectedPath) * invTolerance;
+        float weight = weights[i] * sqr(saturate(1.0 - error * error));
+        if (weight < EPS || FogHistoryTag(data) != waterTag) continue;
+
+        mat2x3 tap = UnpackFog(data);
+        sum += tap * weight;
+        secondMoment += sqr(luminance(tap[0])) * weight;
+        stats += FogHistoryStats(data) * weight;
+        coverage += weight;
+    }
+    if (coverage < 0.05) return false;
+
+    float invCoverage = rcp(coverage);
+    sum *= invCoverage;
+    stats *= invCoverage;
+    sum[1] = waterTag != 0u ? vec3(1.0) : sum[1];
+
+    float luma = luminance(sum[0]);
+    float contrast = sqrt(max0(secondMoment / coverage - sqr(luma))) / maxEps(luma);
+    history = ReprojectedFog(sum, stats.x, stats.y, coverage, contrast);
+    return true;
+}
+
+void AccumulateFog(inout FogSample ray, vec3 feetPlayerPos, SceneDepth depth, float rayFraction) {
+    vec4 signal = vec4(ray.fog[0], mean(ray.fog[1]));
+    uint lane = gl_LocalInvocationIndex;
+    fogSignal[lane] = signal;
+    barrier();
+
+    // Horizontal and vertical neighbors in the same 2x2 quad.
+    vec4 dx = fogSignal[lane ^ 1u] - signal;
+    vec4 dy = fogSignal[lane ^ gl_WorkGroupSize.x] - signal;
+    vec4 variation = max(abs(dx), abs(dy));
+
+    ReprojectedFog prev;
+    if (!ReprojectFog(feetPlayerPos, depth, rayFraction, ray.waterTag, prev)) return;
+
+    // Discount local variation when testing for lighting or opacity changes.
+    vec3 residual = abs(signal.rgb - prev.fog[0]);
+    float scale = rcp(maxEps(maxOf(max(signal.rgb, prev.fog[0]))));
+    float error = maxOf(residual) * scale;
+    float lightChange = maxOf(residual - variation.rgb) * scale;
+    float opacityChange = abs(signal.a - mean(prev.fog[1])) - variation.a;
+    float tolerance = 0.10 + min(1.75 * prev.noise, 0.34);
+    float reactive = saturate(max((lightChange - tolerance) * 3.6, (opacityChange - 0.12) * 6.0));
+
+    // Limit bilinear blur on moving light shafts.
+    float noise = prev.noise * inversesqrt(max(1.0, prev.frames));
+    float edge = saturate((prev.contrast - noise - 0.025) * 6.0);
+    #ifdef DIMENSION_OVERWORLD
+        edge = max(edge, saturate((error - 0.095) * 3.0) * saturate(10.0 * cameraVelocity));
+        float motionRate = ray.waterTag != 0u ? 5.0 : 1.25;
+    #else
+        float motionRate = 0.45;
+    #endif
+    float limit = rcp(1.0 / 28.0 + motionRate * cameraVelocity);
+    float confidence = prev.coverage * sqr(1.0 - reactive) * (1.0 - 0.94 * edge);
+    float frames = 1.0 + min(prev.frames, limit) * confidence;
+    float alpha = rcp(frames);
+    float variance = mix(sqr(prev.noise), sqr(error), max(alpha, 0.125));
+    float sigma = sqrt(variance * (1.0 - reactive)) * (1.0 - edge);
+
+    ray.fog += (prev.fog - ray.fog) * (1.0 - alpha);
+    ray.stats = vec2(frames, sigma);
+}
+
+//================================================================================================//
+
+uvec4 RenderFog(ivec2 cell) {
+    // Uniform exits clear stale history before any workgroup barrier.
+    if (isEyeInWater > 1) return uvec4(0u);
+    #if defined DIMENSION_OVERWORLD && !defined VOLUMETRIC_FOG
+        if (isEyeInWater == 0) return uvec4(0u);
+    #endif
+    #ifndef UW_VOLUMETRIC_FOG
+        if (isEyeInWater == 1) return uvec4(0u);
+    #endif
+
+    // Stagger depth taps across thin features while keeping the ray centers fixed.
+    ivec2 texelPos = cell * 2 + (cell.yx & 1);
+    vec2 screenUv = (vec2(cell) * 2.0 + 1.0) * scaledTexelSize;
+    SceneDepth depth = FetchSceneDepth(texelPos);
+    vec3 viewPos = ScreenToViewPos(screenUv, depth, NO_JITTER);
+    vec3 feetPlayerPos = ViewToFeetPlayerPos(viewPos);
+    float viewDistance = length(viewPos);
+
+    float dither = R1(frameCounter, BlueNoise(cell));
+    float meanFraction = 0.5;
+    FogSample ray = FogSample(mat2x3(vec3(0.0), vec3(1.0)), FogPathLength(viewDistance), 0u, vec2(1.0, 0.32));
+
+    if (isEyeInWater == 0) {
+        #if defined DIMENSION_NETHER
+            ray.fog = RaymarchNetherFog(gbufferModelViewInverse[3].xyz, feetPlayerPos, dither, 24);
+        #elif defined VOLUMETRIC_FOG
+            ray.fog = RaymarchAtmosphericFog(gbufferModelViewInverse[3].xyz, feetPlayerPos, dither, VF_MAX_SAMPLES);
+        #endif
+    } else {
+        #ifdef UW_VOLUMETRIC_FOG
+            vec3 worldDir = ViewToWorldDir(viewPos / maxEps(viewDistance));
+            bool waterMask = loadMaterialPack(texelPos).y == MAT_WATER;
+            ray.waterTag = WaterFogTag(waterMask, worldDir.y);
+            FogMedium medium = GetWaterMedium();
+            vec3 light = CameraWaterLighting(medium, worldDir, ray.pathLength, waterMask, dither);
+            vec3 tau = medium.extinction * ray.pathLength;
+            vec3 transmission = exp(-tau);
+            ray.fog[0] = light / MeanWaterTransmittance(tau, transmission);
+
+            // Beer-weighted centroid, using the thin-water limit near zero.
+            meanFraction = tau.g < 0.1 ? 0.5 - tau.g / 12.0 : rcp(tau.g) - transmission.g / (1.0 - transmission.g);
+        #endif
+    }
+
+    AccumulateFog(ray, feetPlayerPos, depth, meanFraction * (ray.pathLength / maxEps(viewDistance)));
+    return PackFogHistory(ray);
+}
+
+//======// Main //================================================================================//
+void main() {
+    const uint columns = 32u / gl_WorkGroupSize.x;
+    ivec2 texel = ivec2(ThreadGroupTilingX(gl_NumWorkGroups.xy, gl_WorkGroupSize.xy, columns,
+                                          gl_LocalInvocationID.xy, gl_WorkGroupID.xy));
+    ivec2 extent = ivec2(scaledHalfViewSize);
+
+    // Padded lanes must still reach the shared-memory barrier.
+    uvec4 data = RenderFog(min(texel, extent - 1));
+    if (all(lessThan(texel, extent))) imageStore(fogHistoryImg, FogHistoryTexel(texel, frameCounter), data);
+}

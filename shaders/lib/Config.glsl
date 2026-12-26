@@ -20,9 +20,7 @@
 	const int 	colortex7Format 			= RGBA16UI;
 	const int 	colortex8Format 			= RGBA16_SNORM;
 	const int 	colortex9Format 			= RGBA16F;
-//	const int 	colortex10Format 			= ;
-	const int 	colortex11Format 			= RGB32UI;
-	const int 	colortex12Format 			= RG16;
+	const int 	colortex12Format 			= RGBA16;
 	const int 	colortex13Format 			= R8I;
 	const int 	colortex14Format 			= RGB16F;
 	const int 	colortex15Format 			= RGBA16F;
@@ -43,8 +41,6 @@
 	const bool	colortex7Clear				= false;
 	const bool	colortex8Clear				= false;
 	const bool	colortex9Clear				= false;
-	const bool 	colortex10Clear				= false;
-	const bool 	colortex11Clear				= false;
 	const bool 	colortex12Clear				= false;
 	const bool 	colortex13Clear				= false;
 	const bool 	colortex14Clear				= false;
@@ -52,6 +48,9 @@
 
 	const vec4	colortex5ClearColor			= vec4(0.0, 0.0, 0.0, 0.0);
 	const vec4	colortex6ClearColor			= vec4(0.0, 0.0, 0.0, 1.0);
+
+	const int   shadowcolor0Format          = RGBA8;
+	const vec4  shadowcolor0ClearColor      = vec4(1.0, 1.0, 1.0, 1.0);
 
 	const float shadowIntervalSize 			= 2.0;
 	const float ambientOcclusionLevel 		= 0.0;
@@ -72,7 +71,7 @@
 	|	colortex0	|   rgba16f  		|	Full res  	|	Indirect specular -> Scene color -> DoF output
 	|	colortex1	|   rgba16f		    |	Full res  	|	Scene history
 	|	colortex2	|   rgba16f         |	Half res	|	Indirect diffuse history
-	|	colortex3	|   rgba16f         |	Full res  	|	Indirect diffuse -> DoF input -> Upscaled scene color
+	|	colortex3	|   rgba16f         |	Full res  	|	Indirect diffuse -> Translucent lighting -> DoF input -> Upscaled scene color
 	|	colortex4	|   r11f_g11f_b10f  |	Full res  	|	Reprojected scene history -> Bloom tiles
 	|	colortex5	|   r8              |	Full res  	|	Rain and snow coverage
 	|	colortex6	|   rgba8           |	Full res  	|	Albedo and material opacity
@@ -80,8 +79,8 @@
 	|	colortex8	|   rgba16_snorm    |	Full res  	|	Normal data -> Motion vector
 	|	colortex9	|   rgba16f     	|	Full res	|	Cloud history
 	|	colortex10	|                   |	        	|	Unused
-	|	colortex11	|   rgb32ui         |	Half res  	|	Volumetric fog, linear depth
-	|	colortex12	|   rg16          	|	Full res	|	Parallax offset -> Water data
+	|	colortex11	|                   |	        	|	Unused
+	|	colortex12	|   rgba16         	|	Full res	|	Parallax offset -> Water interface depth, normal, skylight, mask
 	|	colortex13	|   r8i	        	|	Full res  	|	Cloud frame index
 	|	colortex14	|   rgb16f          |	Half res	|	Encoded normal, linear depth
 	|	colortex15	|   rgba16f         |	Full res	|	DoF gather scratch

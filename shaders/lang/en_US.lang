@@ -175,12 +175,15 @@ option.COLORED_VOLUMETRIC_FOG=Colored Volumetric Fog
 option.COLORED_VOLUMETRIC_FOG.comment=During volumetric fog raymarching, detects colored shadows from translucent blocks like stained glass and mixes the transmitted color into scattered light, producing colored light shafts.
 
 option.UW_VOLUMETRIC_FOG=Underwater Volumetric Fog
+option.UW_VOLUMETRIC_FOG.comment=Samples shadows and caustics along paths in water, producing light shafts visible from above and below. Absorption and scattering remain active when disabled.
 option.UW_VF_MAX_SAMPLES=Underwater Volumetric Fog Max Samples
+option.UW_VF_MAX_SAMPLES.comment=Limits shadow samples per water ray. Shallow water and highly attenuating paths use fewer samples.
 
 option.BORDER_FOG=Border Fog
 option.BORDER_FOG_FALLOFF=Border Fog Falloff
 
 option.PER_BIOME_FOG=Per-Biome Fog
+option.PER_BIOME_FOG.comment=Adjusts air fog and water turbidity to the camera biome. Rain makes rivers and swamps murkier.
 option.LAVA_FOG=Lava Fog
 option.POWDERED_SNOW_FOG=Powdered Snow Fog
 option.BLINDNESS_DARKNESS_FOG=Blindness & Darkness Fog
@@ -345,9 +348,9 @@ option.REFRACTION_SAMPLES=Refraction Samples
 # Transparent
 option.WATER_PARALLAX=Water Parallax
 option.WATER_CAUSTICS=Water Caustics
+option.WATER_CAUSTICS.comment=Waves focus and spread light across the bed. They also shape light shafts when Underwater Volumetric Fog is enabled.
 option.WATER_WAVE_HEIGHT=Water Wave Height
 option.WATER_WAVE_SPEED=Water Wave Speed
-option.WATER_FOG_DENSITY=Water Fog Density
 option.WATER_IOR=Water IOR
 option.WATER_PARALLAX_SAMPLES=Water Parallax Samples
 

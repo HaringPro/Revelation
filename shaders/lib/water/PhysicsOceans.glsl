@@ -186,7 +186,7 @@ WavePixelData physics_wavePixel(const vec2 position, const float factor, const f
 
 	data.normal = physics_waveNormal(position, data.direction, factor, time);
 
-	float waveAmplitude = data.height * pow(max(data.normal.y, 0.0), 4.0);
+	float waveAmplitude = data.height * pow(saturate(data.normal.y), 4.0);
 	vec2 waterUV = mix(position - physics_waveOffset, data.worldPos, clamp(factor * 2.0, 0.2, 1.0));
 
 	vec2 s1 = textureLod(physics_foam, vec3(waterUV * 0.26, physics_globalTime / 360.0), 0).rg;
@@ -194,7 +194,7 @@ WavePixelData physics_wavePixel(const vec2 position, const float factor, const f
 	vec2 s3 = textureLod(physics_foam, vec3(waterUV * 0.1, physics_globalTime / 360.0 + 1.0), 0).rg;
 
 	float waterSurfaceNoise = s1.r * s2.r * s3.r * 2.8 * physics_foamAmount;
-	waveAmplitude = clamp(waveAmplitude * 1.2, 0.0, 1.0);
+	waveAmplitude = saturate(waveAmplitude * 1.2);
 	waterSurfaceNoise = (1.0 - waveAmplitude) * waterSurfaceNoise + waveAmplitude * physics_foamAmount;
 
 	float worleyNoise = 0.2 + 0.8 * s1.g * (1.0 - s2.g);
@@ -202,7 +202,7 @@ WavePixelData physics_wavePixel(const vec2 position, const float factor, const f
 	float waterFoamMaxSmooth = 2.0;
 	waterSurfaceNoise = smoothstep(waterFoamMinSmooth, 1.0, waterSurfaceNoise) * worleyNoise;
 
-	data.foam = clamp(waterFoamMaxSmooth * waterSurfaceNoise * physics_foamOpacity, 0.0, 1.0);
+	data.foam = saturate(waterFoamMaxSmooth * waterSurfaceNoise * physics_foamOpacity);
 
 	return data;
 }

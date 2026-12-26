@@ -2,4 +2,4 @@
 
 #define DIMENSION_NETHER
 
-#include "/program/VolumetricFog.frag"
+#include "/program/VolumetricFog.comp"
