@@ -180,7 +180,9 @@ void main() {
 
 	vec4 albedo = textureGrad(tex, realTexCoord, deltaUv1, deltaUv2);
 
-	if (albedo.a < alphaTestRef) discard;
+	#if !TERRAIN_SOLID
+		if (albedo.a < alphaTestRef) discard;
+	#endif
 
 	albedoOut = vec4(albedo.rgb * vertColor, 1.0);
 
