@@ -209,7 +209,7 @@ void main() {
 		if (depth.isLod) distanceFade = 1.0;
 
 		// Shadows and SSS
-		if (NdotL + sssAmount > EPS) {
+		if (NdotL + sssAmount > EPS && maxOf(sunlightBase) > 0.0) {
 			vec3 shadow = vec3(saturate(NdotL * FLT_MAX));
 			float surfaceDepth = 0.0;
 
