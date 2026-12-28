@@ -25,7 +25,7 @@ in float vertAlpha;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 
 uniform float alphaTestRef;
 
@@ -51,10 +51,10 @@ void main() {
 
 	// Alpha-test the original texels before filtering their coverage. Limit the blend
 	// to a screen pixel at magnification to retain the shape of the weather sprites.
-	vec4 alpha = textureGather(tex, uv, 3).wzxy;
+	vec4 alpha = textureGather(gtexture, uv, 3).wzxy;
 	if (maxOf(alpha) < max(alphaTestRef, 0.5 * rcp255)) discard;
 
-	vec2 size = vec2(textureSize(tex, 0));
+	vec2 size = vec2(textureSize(gtexture, 0));
 	vec2 footprint = clamp((abs(dx) + abs(dy)) * size, EPS, 1.0);
 	vec2 weights = saturate((fract(uv * size - 0.5) - 0.5) / footprint + 0.5);
 	float coverage = dot(alpha * step(alphaTestRef, alpha), bilinear(weights)) * vertAlpha;

@@ -28,7 +28,7 @@ layout(location = 3) out float parallaxOffsetOut;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 uniform sampler2D normals;
 uniform sampler2D specular;
 
@@ -69,9 +69,9 @@ void main() {
     #endif
 
 	#if GBUFFERS_LIGHTNING
-       vec4 albedo = vec4(0.7, 0.675, 1.0, texture(tex, texCoord).a);
+       vec4 albedo = vec4(0.7, 0.675, 1.0, texture(gtexture, texCoord).a);
     #else
-        vec4 albedoTex = textureGrad(tex, texCoord, deltaUv1, deltaUv2);
+        vec4 albedoTex = textureGrad(gtexture, texCoord, deltaUv1, deltaUv2);
         vec4 albedo = albedoTex * vertColor;
         if (albedo.a < alphaTestRef) discard;
     #endif

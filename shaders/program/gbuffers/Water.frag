@@ -24,7 +24,7 @@ layout(location = 3) out vec4 waterOut;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 uniform sampler2D normals;
 uniform sampler2D specular;
 
@@ -113,7 +113,7 @@ void main() {
 		normalOut.zw = OctEncodeSnorm(worldNormal);
 		waterOut = PackWaterInterface(1.0 / gl_FragCoord.w, normalOut.zw, lightmap.y);
 	} else {
-		albedoOut = textureGrad(tex, texCoord, deltaUv1, deltaUv2) * vertColor;
+		albedoOut = textureGrad(gtexture, texCoord, deltaUv1, deltaUv2) * vertColor;
 
 		if (albedoOut.a < alphaTestRef) discard;
 

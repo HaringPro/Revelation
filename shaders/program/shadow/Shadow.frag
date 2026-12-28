@@ -29,7 +29,7 @@ flat in uint materialID;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 
 #include "/lib/universal/Uniform.glsl"
 
@@ -64,7 +64,7 @@ void main() {
 		return;
 	}
 
-	vec4 albedo = texture(tex, texCoord);
+	vec4 albedo = texture(gtexture, texCoord);
 	if (albedo.a < max(0.01, alphaTestRef)) discard;
 
 	vec3 tint = vec3(1.0);

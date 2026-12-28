@@ -38,7 +38,7 @@ in vec2 lightmap;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 uniform sampler2D normals;
 uniform sampler2D specular;
 
@@ -69,7 +69,7 @@ void main() {
         }
     #endif
 
-	vec4 albedo = texture(tex, texCoord) * vertColor;
+	vec4 albedo = texture(gtexture, texCoord) * vertColor;
 
 	if (albedo.a < alphaTestRef) discard;
 

@@ -25,7 +25,7 @@ in vec2 texCoord;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 
 uniform float alphaTestRef;
 
@@ -39,7 +39,7 @@ void main() {
         }
     #endif
 
-	vec4 albedo = texture(tex, texCoord) * vertColor;
+	vec4 albedo = texture(gtexture, texCoord) * vertColor;
 
 	if (albedo.a < alphaTestRef) discard;
 

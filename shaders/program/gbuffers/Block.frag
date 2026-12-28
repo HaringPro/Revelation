@@ -37,7 +37,7 @@ in vec3 feetPlayerPos;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 uniform sampler2D normals;
 uniform sampler2D specular;
 
@@ -112,7 +112,7 @@ void main() {
         deltaUv2 *= renderScale.y;
     #endif
 
-	vec4 albedoTex = textureGrad(tex, texCoord, deltaUv1, deltaUv2);
+	vec4 albedoTex = textureGrad(gtexture, texCoord, deltaUv1, deltaUv2);
 	vec4 albedo = albedoTex * vertColor;
 
 	if (albedo.a < alphaTestRef) discard;
@@ -152,7 +152,7 @@ void main() {
 
 		vec3 portalColor = vec3(0.0);
 		for (uint i = 0u; i < 16u; ++i) {
-			portalColor += textureGrad(tex, endPortalLayer(portalUv, float(i + 1)), deltaUv1, deltaUv2).rgb * COLORS[i];
+			portalColor += textureGrad(gtexture, endPortalLayer(portalUv, float(i + 1)), deltaUv1, deltaUv2).rgb * COLORS[i];
 		}
 		albedo.rgb = portalColor;
 		specularTex = vec4(1.0, 0.0, vec2(254.0 / 255.0));

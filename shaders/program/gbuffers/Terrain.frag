@@ -48,7 +48,7 @@ flat in uint materialID;
 
 //======// Uniform //=============================================================================//
 
-uniform sampler2D tex;
+uniform sampler2D gtexture;
 uniform sampler2D normals;
 uniform sampler2D specular;
 
@@ -68,7 +68,7 @@ uniform sampler2D specular;
 #endif
 
 #ifdef AUTO_GENERATED_NORMAL
-	#define loadAlbedo(uv) textureGrad(tex, localToAtlas(uv), deltaUv1, deltaUv2)
+	#define loadAlbedo(uv) textureGrad(gtexture, localToAtlas(uv), deltaUv1, deltaUv2)
 
 	vec3 AutoGenerateNormal(vec2 deltaUv1, vec2 deltaUv2) {
         vec2 localCoord = atlasToLocal(texCoord);
@@ -178,7 +178,7 @@ void main() {
         vec3 worldNormal = worldGeoNormal;
     #endif
 
-	vec4 albedo = textureGrad(tex, realTexCoord, deltaUv1, deltaUv2);
+	vec4 albedo = textureGrad(gtexture, realTexCoord, deltaUv1, deltaUv2);
 
 	#if !TERRAIN_SOLID
 		if (albedo.a < alphaTestRef) discard;
