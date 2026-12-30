@@ -303,16 +303,16 @@ option.AGN_RESOLUTION=AGN Resolution
 option.AGN_STRENGTH=AGN Strength
 
 option.PARALLAX=Parallax Occlusion Mapping
+option.PARALLAX.comment=Requires PBR normal maps with height data. Incompatible with Auto Generated Normal.
 option.SMOOTH_PARALLAX=Smooth Parallax
-option.PARALLAX_SHADOW=Parallax Shadow
-option.PARALLAX_DEPTH_WRITE=Parallax Depth Write
+option.SMOOTH_PARALLAX.comment=Smooths parallax using bilinear interpolation. Works well with high-resolution resource packs.
 option.PARALLAX_BASED_NORMAL=Parallax Based Normal
+option.PARALLAX_BASED_NORMAL.comment=Generates normals from the parallax height field.
 option.PARALLAX_DEPTH=Parallax Depth
 suffix.PARALLAX_DEPTH=m
 
-option.PARALLAX_SAMPLES=Parallax Samples
-option.PARALLAX_REFINEMENT=Parallax Refinement
-option.PARALLAX_REFINEMENT_STEPS=Parallax Refinement Steps
+option.PARALLAX_MAX_STEPS=Parallax Step Limit
+option.PARALLAX_MAX_STEPS.comment=Limits total steps per ray, including refinement. Higher values preserve detail at grazing angles.
 
 option.EMISSIVE_MODE=Emissive Mode
 value.EMISSIVE_MODE.0=Hardcoded Only

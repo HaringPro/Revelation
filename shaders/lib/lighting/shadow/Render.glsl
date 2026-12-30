@@ -128,17 +128,11 @@ float ScreenSpaceShadow(vec3 screenPos, vec3 viewPos, float dither, float sssAmo
 		if (saturate(screenPos.xy) != screenPos.xy || result < 1e-2) break;
 
 		ivec2 sampleTexel = uvToTexelScaled(screenPos.xy);
-		float sampleDepth = loadDepth0(sampleTexel);
-
-        #if defined PARALLAX && defined PARALLAX_SHADOW
-            float sampleParallaxOffset = loadParallaxOffset(sampleTexel);
-            sampleDepth += sampleParallaxOffset;
-        #endif
-
-		SceneDepth sceneDepth = FetchSceneDepth(sampleTexel, sampleDepth, lodDepthTex0);
-		sampleDepth = SceneToGbufferDepth(sceneDepth);
-		#if defined PARALLAX && defined PARALLAX_SHADOW
-			if (sceneDepth.isLod) sampleDepth += sampleParallaxOffset;
+		SceneDepth sceneDepth = FetchSceneDepth(sampleTexel);
+		float sampleDepth = SceneToGbufferDepth(sceneDepth);
+		#ifdef PARALLAX
+			float sampleParallaxOffset = sceneDepth.isLod ? 0.0 : loadParallaxOffset(sampleTexel);
+			sampleDepth += sampleParallaxOffset;
 		#endif
 
 		bool hit = abs(sampleDepth - screenPos.z + diffTolerance) < diffTolerance;
@@ -150,9 +144,9 @@ float ScreenSpaceShadow(vec3 screenPos, vec3 viewPos, float dither, float sssAmo
 			vec4 sh = textureGather(depthtex0, samplePosFloor * originTexelSize);
 			vec2 temp = mix(sh.wx, sh.zy, vec2(samplePosFract.x));
 			sampleDepth = mix(temp.x, temp.y, samplePosFract.y);
-            #if defined PARALLAX && defined PARALLAX_SHADOW
-                sampleDepth += sampleParallaxOffset;
-            #endif
+			#ifdef PARALLAX
+				sampleDepth += sampleParallaxOffset;
+			#endif
 
 			hit = abs(sampleDepth - screenPos.z + diffTolerance) < diffTolerance;
 		}

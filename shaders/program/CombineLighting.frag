@@ -141,7 +141,7 @@ void main() {
     #endif // DIMENSION_OVERWORLD
 	} else {
 		float screenDepth = loadDepth0(texelPos);
-		#ifdef PARALLAX_SHADOW
+		#ifdef PARALLAX
 			screenDepth += loadParallaxOffset(texelPos);
 		#endif
 

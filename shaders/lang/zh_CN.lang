@@ -302,17 +302,17 @@ option.AUTO_GENERATED_NORMAL=自动生成法线
 option.AGN_RESOLUTION=分辨率
 option.AGN_STRENGTH=强度
 
-option.PARALLAX=视差
+option.PARALLAX=视差遮蔽映射
+option.PARALLAX.comment=需要带高度信息的 PBR 法线贴图。不兼容自动生成法线。
 option.SMOOTH_PARALLAX=平滑视差
-option.PARALLAX_SHADOW=视差阴影
-option.PARALLAX_DEPTH_WRITE=深度写入
+option.SMOOTH_PARALLAX.comment=使用双线性插值平滑视差，适用于高分辨率资源包。
 option.PARALLAX_BASED_NORMAL=视差法线
+option.PARALLAX_BASED_NORMAL.comment=基于视差的起伏生成对应法线。
 option.PARALLAX_DEPTH=视差深度
 suffix.PARALLAX_DEPTH=m
 
-option.PARALLAX_SAMPLES=视差采样数
-option.PARALLAX_REFINEMENT=视差重采样
-option.PARALLAX_REFINEMENT_STEPS=重采样精度
+option.PARALLAX_MAX_STEPS=视差步数上限
+option.PARALLAX_MAX_STEPS.comment=限制每条射线的总步数，包含精细求交。提高上限可保留更多斜视细节。
 
 option.EMISSIVE_MODE=自发光模式
 value.EMISSIVE_MODE.0=仅硬编码
